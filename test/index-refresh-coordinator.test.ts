@@ -127,6 +127,36 @@ describe("index refresh coordination", () => {
     assert.equal(maximumActive, 1);
   });
 
+  test("a finishing publication cannot consume a suppressed event or strand the next refresh", async () => {
+    const timers = fakeTimers();
+    const gate = deferred();
+    const reasons: string[] = [];
+    const coordinator = new IndexRefreshCoordinator({
+      delayMs: 80,
+      schedule: (callback) => timers.schedule(callback),
+      cancelScheduled: (handle) => timers.cancel(handle),
+      run: (batch) => {
+        reasons.push(batch.reason);
+        return gate.promise;
+      },
+      reportBackgroundError: assert.fail,
+    });
+
+    const first = coordinator.refresh();
+    await coordinator.suppressQueuedRefresh(async () => {
+      coordinator.queue({ reason: "ordering" });
+    });
+    gate.resolve();
+    // Let the first drain exit, then request the post-write refresh in the
+    // next microtask, before any promise completion handlers can run.
+    await Promise.resolve();
+    assert.deepEqual(reasons, ["index"]);
+    await coordinator.refresh();
+    await first;
+    assert.deepEqual(reasons, ["index", "ordering"]);
+    assert.equal(timers.callbacks.size, 0);
+  });
+
   test("retains after-reconcile callbacks in request order", async () => {
     const timers = fakeTimers();
     const mutations: string[] = [];

@@ -59,23 +59,59 @@ describe("CardIndexRuntime", () => {
     ]);
   });
 
-  test("suppresses queued refreshes across nesting and restores after errors", async () => {
+  test("releases one queued refresh after a nested write fails", async () => {
     const { runtime, events, scheduled } = subject();
+    runtime.queue();
     await assert.rejects(runtime.suppressQueuedRefresh(async () => {
-      runtime.queue();
+      assert.equal(scheduled.size, 0);
+      runtime.queue({ afterReconcile: () => events.push("outer") });
       await runtime.suppressQueuedRefresh(async () => {
-        runtime.queue();
+        runtime.queue({ afterReconcile: () => events.push("inner") });
       });
+      assert.equal(scheduled.size, 0);
       throw new Error("write failed");
     }), /write failed/);
-    assert.equal(scheduled.size, 0);
-    runtime.queue();
     assert.equal(scheduled.size, 1);
     const callback = [...scheduled.values()][0];
     assert.ok(callback);
     callback();
     await Promise.resolve();
     await Promise.resolve();
-    assert.deepEqual(events, ["build", "publish-index", "reconcile", "publish-views"]);
+    assert.deepEqual(events, ["build", "publish-index", "reconcile", "outer", "inner", "publish-views"]);
+  });
+
+  test("a post-write refresh consumes the pending callbacks without another rebuild", async () => {
+    const { runtime, events, scheduled } = subject();
+    await runtime.suppressQueuedRefresh(async () => {
+      runtime.queue({ afterReconcile: () => events.push("queued") });
+      runtime.queue();
+    });
+    await runtime.refresh({ afterReconcile: () => events.push("explicit") });
+    assert.equal(scheduled.size, 0);
+    assert.deepEqual(events, ["build", "publish-index", "reconcile", "queued", "explicit", "publish-views"]);
+  });
+
+  test("a write holds events while a prior refresh ends, but allows an explicit refresh", async () => {
+    const { runtime, events, scheduled } = subject();
+    const prior = runtime.refresh();
+    await runtime.suppressQueuedRefresh(async () => {
+      runtime.queue({ afterReconcile: () => events.push("queued") });
+      await prior;
+      assert.equal(scheduled.size, 0);
+      assert.deepEqual(events, ["build", "publish-index", "reconcile", "publish-views"]);
+      await runtime.refresh();
+      assert.deepEqual(events.slice(4), ["build", "publish-index", "reconcile", "queued", "publish-views"]);
+    });
+    assert.equal(scheduled.size, 0);
+  });
+
+  test("disposal during a write discards pending callbacks", async () => {
+    const { runtime, events, scheduled } = subject();
+    await runtime.suppressQueuedRefresh(async () => {
+      runtime.queue({ afterReconcile: () => assert.fail() });
+      runtime.dispose();
+    });
+    assert.equal(scheduled.size, 0);
+    assert.deepEqual(events, []);
   });
 });

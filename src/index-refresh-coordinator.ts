@@ -25,6 +25,8 @@ export interface IndexRefreshCoordinatorEnvironment {
 /** Debounce refresh events and serialize every full index rebuild. */
 export class IndexRefreshCoordinator {
   private scheduledHandle: unknown = null;
+  private queueSuppressionDepth = 0;
+  private immediateRequested = false;
   private pendingReason: IndexRefreshReason | null = null;
   private pendingAfterReconcile: AfterIndexReconcile[] = [];
   private inFlight: Promise<void> | null = null;
@@ -40,7 +42,28 @@ export class IndexRefreshCoordinator {
     }
     this.enqueue(request);
     this.cancelTimer();
-    if (this.inFlight !== null) {
+    if (this.inFlight === null) {
+      this.schedulePending();
+    }
+  }
+
+  /** Keep merging events during writes, but let an explicit refresh consume them. */
+  async suppressQueuedRefresh<T>(operation: () => Promise<T>): Promise<T> {
+    this.queueSuppressionDepth += 1;
+    this.cancelTimer();
+    try {
+      return await operation();
+    } finally {
+      this.queueSuppressionDepth -= 1;
+      this.schedulePending();
+    }
+  }
+
+  private schedulePending(): void {
+    if (
+      this.pendingReason === null || this.queueSuppressionDepth > 0 ||
+      this.immediateRequested || this.scheduledHandle !== null
+    ) {
       return;
     }
     this.scheduledHandle = this.environment.schedule(() => {
@@ -57,6 +80,7 @@ export class IndexRefreshCoordinator {
     }
     this.cancelTimer();
     this.enqueue(request);
+    this.immediateRequested = true;
     return this.startDrain();
   }
 
@@ -90,30 +114,35 @@ export class IndexRefreshCoordinator {
     if (this.inFlight !== null) {
       return this.inFlight;
     }
-    const inFlight = this.drain();
+    // Install the shared promise before running any synchronous callbacks.
+    let resolveDrain!: (work: Promise<void>) => void;
+    const inFlight = new Promise<void>((resolve) => { resolveDrain = resolve; });
     this.inFlight = inFlight;
-    void inFlight.then(
-      () => this.finishDrain(inFlight),
-      () => this.finishDrain(inFlight),
-    );
+    resolveDrain(this.drain());
     return inFlight;
   }
 
-  private finishDrain(completed: Promise<void>): void {
-    if (this.inFlight === completed) {
-      this.inFlight = null;
-    }
-  }
-
   private async drain(): Promise<void> {
-    while (!this.disposed && this.pendingReason !== null) {
-      const batch: IndexRefreshBatch = {
-        reason: this.pendingReason,
-        afterReconcile: this.pendingAfterReconcile,
-      };
-      this.pendingReason = null;
-      this.pendingAfterReconcile = [];
-      await this.environment.run(batch);
+    try {
+      while (!this.disposed && this.pendingReason !== null) {
+        const deferred = this.queueSuppressionDepth > 0 || this.scheduledHandle !== null;
+        if (deferred && !this.immediateRequested) {
+          return;
+        }
+        this.immediateRequested = false;
+        const batch: IndexRefreshBatch = {
+          reason: this.pendingReason,
+          afterReconcile: this.pendingAfterReconcile,
+        };
+        this.pendingReason = null;
+        this.pendingAfterReconcile = [];
+        await this.environment.run(batch);
+      }
+    } finally {
+      // Clear synchronously so a refresh in the next microtask starts a drain.
+      this.inFlight = null;
+      this.immediateRequested = false;
+      this.schedulePending();
     }
   }
 }

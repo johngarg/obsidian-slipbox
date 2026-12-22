@@ -16,7 +16,6 @@ export interface CardIndexRuntimeEnvironment {
 
 /** Own the only publication path for the shared CardIndex snapshot. */
 export class CardIndexRuntime {
-  private queueSuppressionDepth = 0;
   private readonly coordinator: IndexRefreshCoordinator;
 
   constructor(
@@ -45,22 +44,15 @@ export class CardIndexRuntime {
   }
 
   queue(request: IndexRefreshRequest = {}): void {
-    if (this.queueSuppressionDepth === 0) {
-      this.coordinator.queue(request);
-    }
+    this.coordinator.queue(request);
   }
 
   refresh(request: IndexRefreshRequest = {}): Promise<void> {
     return this.coordinator.refresh(request);
   }
 
-  async suppressQueuedRefresh<T>(operation: () => Promise<T>): Promise<T> {
-    this.queueSuppressionDepth += 1;
-    try {
-      return await operation();
-    } finally {
-      this.queueSuppressionDepth -= 1;
-    }
+  suppressQueuedRefresh<T>(operation: () => Promise<T>): Promise<T> {
+    return this.coordinator.suppressQueuedRefresh(operation);
   }
 
   dispose(): void {

@@ -8,6 +8,8 @@ initial public beta.
 
 ### Fixed
 
+- Filing now shows the updated position or duplicate address when another card
+  arrives during confirmation.
 - Task checkboxes in Deck cards, Desk previews and viewed cards are read-only,
   preventing visual toggles that do not save to the note.
 - Rejected bookmark additions no longer leave a card looking bookmarked.

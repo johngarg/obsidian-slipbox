@@ -1,3 +1,9 @@
+import {
+  branchLinks,
+  spaceBranchLabels,
+  type BranchEdgeLabel,
+  type BranchLink,
+} from "./local-branch-labels.js";
 import type {
   LocalBranchModel,
   LocalBranchNode,
@@ -39,6 +45,8 @@ export interface LocalBranchLayout {
   readonly height: number;
   readonly nodeRadius: number;
   readonly strands: readonly LocalBranchLayoutStrand[];
+  readonly labels: ReadonlyMap<LocalBranchConnection, BranchEdgeLabel>;
+  readonly links: readonly BranchLink[];
 }
 
 export interface LocalBranchLayoutOptions {
@@ -115,20 +123,26 @@ export function layoutLocalBranchModel(
     baseContentWidth,
     rightmostItemX + PADDING_X + SLOT_WIDTH / 2,
   );
-  const crossExtent = PADDING_Y * 2 + NODE_RADIUS * 2 + Math.max(0, strands.length - 1) * ROW_HEIGHT;
+  const links = branchLinks(strands, model.relationships);
+  const spaced = spaceBranchLabels(strands, links, contentWidth, options.placement === "left");
+  const crossExtent = PADDING_Y * 2 + NODE_RADIUS * 2 +
+    Math.max(0, strands.length - 1) * ROW_HEIGHT + spaced.extra;
   if (options.placement === "left") {
+    for (const [edge, label] of spaced.labels) {
+      spaced.labels.set(edge, { ...label, x: crossExtent - label.y, y: label.x });
+    }
     return {
       viewportWidth: crossExtent, viewportHeight: viewportWidth,
       contentWidth: crossExtent, height: contentWidth, nodeRadius: NODE_RADIUS,
-      placement: "left",
-      strands: strands.map((strand) => ({ ...strand,
+      placement: "left", links, labels: spaced.labels,
+      strands: spaced.strands.map((strand) => ({ ...strand,
         items: strand.items.map((item) => ({ ...item, x: crossExtent - item.y, y: item.x })),
       })),
     };
   }
   return {
     viewportWidth, viewportHeight: crossExtent, contentWidth, height: crossExtent,
-    placement: "below", nodeRadius: NODE_RADIUS, strands,
+    placement: "below", nodeRadius: NODE_RADIUS, strands: spaced.strands, links, labels: spaced.labels,
   };
 }
 

@@ -13,6 +13,28 @@ import {
   LocalBranchViewController,
 } from "../src/local-branch-view.js";
 
+function assertLabelsClear(graph: Element): void {
+  const attr = (element: Element, name: string) => Number(element.getAttribute(name));
+  const boxes = Array.from(graph.querySelectorAll("circle"), (circle) => {
+    const r = attr(circle, "r");
+    return { x: attr(circle, "cx") - r, y: attr(circle, "cy") - r, w: 2 * r, h: 2 * r };
+  });
+  const rect = (element: Element) => ({
+    x: attr(element, "x"), y: attr(element, "y"),
+    w: attr(element, "width"), h: attr(element, "height"),
+  });
+  boxes.push(...Array.from(graph.querySelectorAll(".slipbox-local-branch-gap rect"), rect));
+  for (const label of Array.from(graph.querySelectorAll(".slipbox-local-branch-edge-label rect"), rect)) {
+    assert.ok(label.x >= 0 && label.y >= 0);
+    assert.ok(label.x + label.w <= attr(graph, "width") && label.y + label.h <= attr(graph, "height"));
+    for (const box of boxes) {
+      assert.ok(label.x + label.w < box.x || box.x + box.w < label.x ||
+        label.y + label.h < box.y || box.y + box.h < label.y, "label overlaps another diagram item");
+    }
+    boxes.push(label);
+  }
+}
+
 function svgLabel(element: Element | null | undefined): string {
   const id = element?.getAttribute("aria-labelledby");
   return id ? element?.ownerDocument.getElementById(id)?.textContent ?? "" : "";
@@ -316,6 +338,55 @@ describe("local Branch View controller", () => {
     assert.match(svgLabel(node), /a\.md/);
   });
 
+  for (const placement of ["below", "left"] as const) {
+    test(`keeps supplementary labels clear of cards, gaps and one another when ${placement}`, () => {
+      const addresses = ["0", "1", "2", "02", "10", "20", "30", "40", "50", "60", "70", "80", "90"];
+      const cards = addresses.map((address) => branchNode(address + ".md", address));
+      const subject = fixture({
+        ...MODEL,
+        activePath: "1.md",
+        activeAddress: "1",
+        strands: [{
+          ...MODEL.strands[0]!,
+          nodes: fixtureNodes(cards),
+          selectedPath: "1.md",
+        }, {
+          id: "inserted",
+          role: "departure",
+          nodes: fixtureNodes([branchNode("1a.md", "1a"), branchNode("1b.md", "1b")]),
+          selectedPath: "1a.md",
+          knownBeginning: true,
+          knownEnd: true,
+          connection: { fromPath: "1.md", toPath: "1a.md", kind: "inferred" },
+        }],
+        relationships: ["20", "30", "90"].map((address, index) => ({
+          id: "explicit:" + address,
+          fromStrandId: "current",
+          toStrandId: "current",
+          fromPath: "1.md",
+          toPath: address + ".md",
+          kind: "explicit",
+          label: ["the supplement", "second branch", "a long supplementary label"][index]!,
+        })),
+      }, 420, 460, true, placement);
+      const graph = subject.space.querySelector("svg.slipbox-local-branch-graph")!;
+      const labels = Array.from(graph.querySelectorAll(".slipbox-local-branch-edge-label text"));
+      assert.equal(labels.length, 3);
+      assert.ok(labels.some((label) => label.textContent === "the supplement"));
+      const routes = Array.from(graph.querySelectorAll("polyline.is-explicit"));
+      assert.equal(routes.length, 3);
+      const axis = placement === "left" ? 0 : 1;
+      const tracks = routes.map((route) => route.getAttribute("points")?.split(" ")[1]?.split(",")[axis]);
+      assert.equal(new Set(tracks).size, 3);
+      assert.ok(graph.querySelector(".slipbox-local-branch-gap"));
+      assert.ok(Array.from(graph.querySelectorAll("title")).some((title) =>
+        title.textContent === "a long supplementary label"
+      ));
+      assertLabelsClear(graph);
+      subject.controller.disconnect();
+    });
+  }
+
   test("draws inter-strand connections as straight lines", () => {
     const target = branchNode("c.md", "1c");
     const subject = fixture({
@@ -418,7 +489,9 @@ describe("local Branch View controller", () => {
         {
           id: "current",
           role: "current",
-          nodes: fixtureNodes([source]),
+          // A higher strand may also share a path with the current interval.
+          // The relationship still has to use the target in the higher strand.
+          nodes: fixtureNodes([source, target]),
           selectedPath: source.path,
           knownBeginning: true,
           knownEnd: true,
@@ -459,6 +532,10 @@ describe("local Branch View controller", () => {
       )?.textContent,
       "1/5",
     );
+    assertLabelsClear(subject.space.querySelector("svg.slipbox-local-branch-graph")!);
+    const text = subject.space.querySelector(".slipbox-local-branch-edge-label text");
+    const midpoint = (Number(edge?.getAttribute("x1")) + Number(edge?.getAttribute("x2"))) / 2;
+    assert.equal(Number(text?.getAttribute("x")), midpoint);
     subject.space.querySelector<HTMLButtonElement>(
       "[data-movement='explicit'] button",
     )?.click();

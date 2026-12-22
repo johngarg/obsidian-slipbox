@@ -8,6 +8,8 @@ initial public beta.
 
 ### Fixed
 
+- Branch View keeps supplementary link labels clear of cards, omission counts
+  and other labels in both orientations.
 - Filing now shows the updated position or duplicate address when another card
   arrives during confirmation.
 - Task checkboxes in Deck cards, Desk previews and viewed cards are read-only,

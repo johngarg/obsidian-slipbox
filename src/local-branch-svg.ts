@@ -1,4 +1,5 @@
 import { createHtmlElement, createSvgElement } from "./dom.js";
+import { LABEL_HEIGHT, type BranchEdgeLabel } from "./local-branch-labels.js";
 import {
   layoutLocalBranchModel,
   type LocalBranchLayout,
@@ -36,7 +37,6 @@ export interface LocalBranchSvgOptions {
   ) => void | Promise<void>;
 }
 
-const EDGE_LABEL_MAX_CHARACTERS = 14;
 const NODE_LABEL_MAX_LINE_CHARACTERS = 5;
 const NODE_LABEL_MAX_LINES = 2;
 const NODE_LABEL_LINE_HEIGHT = 9;
@@ -89,8 +89,12 @@ class LocalBranchSvgRenderer {
     edges.classList.add("slipbox-local-branch-edges");
     svg.append(edges);
     this.renderContinuationEdges(edges, layout);
-    this.renderBranchEdges(edges, layout);
-    this.renderRelationships(edges, layout);
+    for (const { edge, fromId, toId } of layout.links) {
+      const from = this.findNodeInStrand(layout, fromId, edge.fromPath);
+      const to = this.findNodeInStrand(layout, toId, edge.toPath);
+      if (from && to) this.renderBranchEdge(edges, from, to, edge.kind, layout.labels.get(edge));
+    }
+    for (const label of layout.labels.values()) this.renderEdgeLabel(edges, label);
 
     const items = this.svg("g");
     items.classList.add("slipbox-local-branch-items");
@@ -111,11 +115,9 @@ class LocalBranchSvgRenderer {
       }
     }
 
-    const active = this.findNode(
-      layout,
-      this.options.model.activePath,
-      "current",
-    );
+    const current = layout.strands.find(({ strand }) => strand.role === "current");
+    const active = current === undefined ? null
+      : this.findNodeInStrand(layout, current.strand.id, this.options.model.activePath);
     if (this.options.placement === "left") {
       this.options.parent.style.width = `${layout.contentWidth}px`;
       scroller.style.height = `${layout.viewportHeight}px`;
@@ -150,106 +152,57 @@ class LocalBranchSvgRenderer {
     }
   }
 
-  private renderBranchEdges(
-    parent: SVGElement,
-    layout: LocalBranchLayout,
-  ): void {
-    for (const row of layout.strands) {
-      const connection = row.strand.connection;
-      if (connection === undefined) {
-        continue;
-      }
-      const fromRole = row.strand.role === "higher" ? "higher" : "current";
-      const toRole = row.strand.role === "higher" ? "current" : "departure";
-      const from = this.findNode(layout, connection.fromPath, fromRole);
-      const to = this.findNode(
-        layout,
-        connection.toPath,
-        toRole,
-        row.strand.role === "departure" ? row.strand.id : undefined,
-      );
-      if (from === null || to === null) {
-        continue;
-      }
-      this.renderBranchEdge(parent, from, to, connection.kind, connection.label);
-    }
-  }
-
-  private renderRelationships(
-    parent: SVGElement,
-    layout: LocalBranchLayout,
-  ): void {
-    for (const relationship of this.options.model.relationships) {
-      const from = this.findNodeInStrand(
-        layout,
-        relationship.fromStrandId,
-        relationship.fromPath,
-      );
-      const to = this.findNodeInStrand(
-        layout,
-        relationship.toStrandId,
-        relationship.toPath,
-      );
-      if (from === null || to === null) {
-        continue;
-      }
-      this.renderBranchEdge(
-        parent,
-        from,
-        to,
-        relationship.kind,
-        relationship.label,
-      );
-    }
-  }
-
   private renderBranchEdge(
     parent: SVGElement,
     from: LocalBranchLayoutNode,
     to: LocalBranchLayoutNode,
     kind: "inferred" | "explicit",
-    label?: string,
+    label?: BranchEdgeLabel,
   ): void {
+    if (label !== undefined) {
+      const left = this.options.placement === "left";
+      const sameStrand = left ? from.x === to.x : from.y === to.y;
+      const centred = label.x === (from.x + to.x) / 2 && label.y === (from.y + to.y) / 2;
+      if (sameStrand || !centred) {
+        // A link along a strand would run through every intervening card.
+        const via = !sameStrand ? `${label.x},${label.y}`
+          : left ? `${label.x},${from.y} ${label.x},${to.y}`
+          : `${from.x},${label.y} ${to.x},${label.y}`;
+        const route = this.svg("polyline");
+        route.classList.add("slipbox-local-branch-edge", `is-${kind}`);
+        route.setAttribute("points", `${from.x},${from.y} ${via} ${to.x},${to.y}`);
+        route.setAttribute("stroke-linejoin", "round");
+        parent.append(route);
+        return;
+      }
+    }
     const line = this.svg("line");
     line.classList.add("slipbox-local-branch-edge", `is-${kind}`);
     line.setAttribute("x1", String(from.x));
     line.setAttribute("y1", String(from.y));
     line.setAttribute("x2", String(to.x));
     line.setAttribute("y2", String(to.y));
-    const middleY = (from.y + to.y) / 2;
     parent.append(line);
-    if (label !== undefined) {
-      this.renderEdgeLabel(
-        parent,
-        label,
-        (from.x + to.x) / 2,
-        middleY,
-      );
-    }
   }
 
   private renderEdgeLabel(
     parent: SVGElement,
-    label: string,
-    x: number,
-    y: number,
+    { x, y, width, text: visible, fullText }: BranchEdgeLabel,
   ): void {
     const group = this.svg("g");
     group.classList.add("slipbox-local-branch-edge-label");
-    const visible = truncateEnd(label, EDGE_LABEL_MAX_CHARACTERS);
-    const width = Math.max(18, visible.length * 7 + 8);
     const background = this.svg("rect");
     background.setAttribute("x", String(x - width / 2));
-    background.setAttribute("y", String(y - 9));
+    background.setAttribute("y", String(y - LABEL_HEIGHT / 2));
     background.setAttribute("width", String(width));
-    background.setAttribute("height", "18");
+    background.setAttribute("height", String(LABEL_HEIGHT));
     background.setAttribute("rx", "4");
     const text = this.svg("text");
     text.setAttribute("x", String(x));
     text.setAttribute("y", String(y + 4));
     text.textContent = visible;
     group.append(background, text);
-    this.appendTitle(group, label);
+    this.appendTitle(group, fullText);
     parent.append(group);
   }
 
@@ -453,30 +406,6 @@ class LocalBranchSvgRenderer {
     });
   }
 
-  private findNode(
-    layout: LocalBranchLayout,
-    path: string,
-    role: LocalBranchLayoutStrand["strand"]["role"],
-    strandId?: string,
-  ): LocalBranchLayoutNode | null {
-    for (const row of layout.strands) {
-      if (
-        row.strand.role !== role ||
-        (strandId !== undefined && row.strand.id !== strandId)
-      ) {
-        continue;
-      }
-      const item = row.items.find(
-        (candidate): candidate is LocalBranchLayoutNode =>
-          candidate.kind === "node" && candidate.node.path === path,
-      );
-      if (item !== undefined) {
-        return item;
-      }
-    }
-    return null;
-  }
-
   private findNodeInStrand(
     layout: LocalBranchLayout,
     strandId: string,
@@ -517,13 +446,6 @@ class LocalBranchSvgRenderer {
   ): SVGElementTagNameMap[K] {
     return createSvgElement(this.activeDocument, name);
   }
-}
-
-function truncateEnd(value: string, length: number): string {
-  const characters = Array.from(value);
-  return characters.length <= length
-    ? value
-    : `${characters.slice(0, Math.max(1, length - 1)).join("")}…`;
 }
 
 function truncateBeginning(value: string, length: number): string {

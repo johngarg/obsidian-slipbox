@@ -31,7 +31,7 @@ import {
 
 interface InlineEditorEnvironment {
   readonly index: CardIndex;
-  readonly cards: Pick<CardService, "title">;
+  readonly cards: Pick<CardService, "title" | "displayTitle" | "color">;
   readonly registry: Pick<InlineEditRegistry<InlineEditOwner>, "prepare" | "commit" | "flushOpenViews" | "takeDetached" | "returnDetached" | "retainDetached">;
   settings(): SlipboxSettings;
   desk(): DeskState;
@@ -182,12 +182,10 @@ export class DeckInlineEditor {
     const path = editing.controller.snapshot.path;
     const shouldSkipRender = ["view-close", "plugin-unload", "quit"]
       .some((reason) => reasons.has(reason));
-    const presentationUnchanged = editing.presentationFingerprint ===
-      this.currentInlineEditPresentationFingerprint(path);
+    // The metadata cache can change before its debounced index refresh arrives.
     const requiresFullRefresh = this.renderRefreshDeferred ||
-      (this.inlineIndexRefreshDeferred && !presentationUnchanged);
-    const refreshBacklinks = this.inlineIndexRefreshDeferred &&
-      presentationUnchanged;
+      editing.presentationFingerprint !== this.currentInlineEditPresentationFingerprint(path);
+    const refreshBacklinks = this.inlineIndexRefreshDeferred;
     this.renderRefreshDeferred = false;
     this.inlineIndexRefreshDeferred = false;
     this.cancelFocus();
@@ -451,6 +449,7 @@ export class DeckInlineEditor {
 
   private currentInlineEditPresentationFingerprint(path: string): string {
     const snapshot = this.environment.index.snapshot;
+    const editedFile = this.environment.index.fileAtPath(path);
     return inlineEditPresentationFingerprint({
       editingPath: path,
       cards: [
@@ -460,16 +459,18 @@ export class DeckInlineEditor {
           presentation: [
             "filed",
             card.address,
-            this.environment.cards.title(card.file),
+            this.environment.cards.displayTitle(card.file),
           ],
         })),
         ...snapshot.unfiled.map((file) => ({
           path: file.path,
           modified: file.stat.mtime,
-          presentation: ["unfiled", this.environment.cards.title(file)],
+          presentation: ["unfiled", this.environment.cards.displayTitle(file)],
         })),
       ],
       context: {
+        // Only the edited card's modification time is ignored for body writes.
+        editedColor: editedFile === undefined ? null : this.environment.cards.color(editedFile),
         issues: snapshot.issues,
         desk: this.environment.desk(),
         settings: this.environment.settings(),

@@ -16,11 +16,6 @@ const LABEL_GAP = 6;
 // Leave room for the widest gap button (27 px either side) and diagonal stubs.
 const STRAND_CLEARANCE = 34;
 
-/** Each pair of strands reserves one label slot, including inserted branches. */
-export function strandSpacing(left: boolean): number {
-  return STRAND_CLEARANCE * 2 + (left ? COLUMN_LABEL_WIDTH : LABEL_HEIGHT);
-}
-
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const SUFFIX = "...";
 const ASCII_WIDTH = 7;
@@ -106,9 +101,8 @@ export function spaceBranchLabels(
     const same = from.row === to.row;
     const start = same ? Math.min(x - half, a, b) : x - half;
     const end = same ? Math.max(x + half, a, b) : x + half;
-    // A detour on the first strand can use the space before the second.
-    const row = same && from.row === 0 && strands.length > 1 ? 1 : Math.max(from.row, to.row);
-    return [{ edge, label, x, start, end, row }];
+    // Keep a return link on the first strand outside its outgoing branches.
+    return [{ edge, label, x, start, end, row: Math.max(from.row, to.row) }];
   });
   type Lane = { end: number; items: typeof pending };
   const lanes = strands.map((): Lane[] => []);

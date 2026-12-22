@@ -190,15 +190,18 @@ class LocalBranchSvgRenderer {
     if (label !== undefined) {
       const left = this.options.placement === "left";
       const sameStrand = left ? from.x === to.x : from.y === to.y;
-      const centred = label.x === (from.x + to.x) / 2 && label.y === (from.y + to.y) / 2;
-      if (sameStrand || !centred) {
-        // A link along a strand would run through every intervening card.
-        const via = !sameStrand ? `${label.x},${label.y}`
-          : left ? `${label.x},${from.y} ${label.x},${to.y}`
-          : `${from.x},${label.y} ${to.x},${label.y}`;
+      if (sameStrand) {
+        const path = this.svg("path");
+        path.classList.add("slipbox-local-branch-edge", `is-${kind}`);
+        path.setAttribute("d", returnLinkPath(from, to, label, left));
+        parent.append(path);
+        return path;
+      }
+      if (Math.abs(label.x - (from.x + to.x) / 2) > 1e-9 ||
+          Math.abs(label.y - (from.y + to.y) / 2) > 1e-9) {
         const route = this.svg("polyline");
         route.classList.add("slipbox-local-branch-edge", `is-${kind}`);
-        route.setAttribute("points", `${from.x},${from.y} ${via} ${to.x},${to.y}`);
+        route.setAttribute("points", `${from.x},${from.y} ${label.x},${label.y} ${to.x},${to.y}`);
         route.setAttribute("stroke-linejoin", "round");
         parent.append(route);
         return route;
@@ -479,6 +482,22 @@ class LocalBranchSvgRenderer {
   ): SVGElementTagNameMap[K] {
     return createSvgElement(this.activeDocument, name);
   }
+}
+
+/** Round the two turns into the label's lane without crossing intervening cards. */
+function returnLinkPath(
+  from: LocalBranchLayoutNode,
+  to: LocalBranchLayoutNode,
+  label: BranchEdgeLabel,
+  left: boolean,
+): string {
+  const start = left ? from.y : from.x;
+  const end = left ? to.y : to.x;
+  const offset = left ? label.x - from.x : label.y - from.y;
+  const bend = Math.sign(end - start) * Math.min(Math.abs(end - start) / 2, Math.abs(offset));
+  const lane = (position: number) => left ? `${label.x},${position}` : `${position},${label.y}`;
+  return `M${from.x},${from.y} Q${lane(start)} ${lane(start + bend)} ` +
+    `L${lane(end - bend)} Q${lane(end)} ${to.x},${to.y}`;
 }
 
 /** Prefer a centred selection, but keep the incoming branch in view when it fits. */

@@ -10,8 +10,9 @@ initial public beta.
 
 - Branch View shows each note once, marks the active card on its own strand,
   and keeps the link to the higher strand visible when space permits.
-- Branch View keeps branch spacing consistent as names change. Long labels end
-  in `...` and show their full name on hover when tooltips are enabled.
+- Branch View keeps inserted branches close to their parent and draws links
+  between cards on the main strand around the outside. Long labels end in
+  `...` without changing the spacing. Hover for the full name with tooltips enabled.
 - Filing now shows the updated position or duplicate address when another card
   arrives during confirmation.
 - Task checkboxes in Deck cards, Desk previews and viewed cards are read-only,

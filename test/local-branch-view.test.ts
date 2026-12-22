@@ -377,10 +377,23 @@ describe("local Branch View controller", () => {
       ));
       assert.ok(labels.some((label) => label.textContent?.endsWith("...")));
       assert.ok(graph.querySelectorAll(".slipbox-local-branch-edge-label tspan").length === 0);
-      const routes = Array.from(graph.querySelectorAll("polyline.is-explicit"));
+      const routes = Array.from(graph.querySelectorAll("path.is-explicit"));
       assert.equal(routes.length, 3);
       const axis = placement === "left" ? 0 : 1;
-      const tracks = routes.map((route) => route.getAttribute("points")?.split(" ")[1]?.split(",")[axis]);
+      const inferred = graph.querySelector("line.is-inferred")!;
+      const coordinate = placement === "left" ? "x" : "y";
+      const source = Number(inferred.getAttribute(coordinate + "1"));
+      const inserted = Number(inferred.getAttribute(coordinate + "2"));
+      assert.ok(Math.abs(Math.abs(source - inserted) - 57.2) < 1e-9);
+      const tracks = routes.map((route) => {
+        const path = route.getAttribute("d")!;
+        const points = path.match(/-?[\d.]+,-?[\d.]+/g)!.map((p) => Number(p.split(",")[axis]));
+        assert.equal(points[0], source);
+        assert.equal(points.at(-1), source);
+        // All control points must lie on the opposite side to the inserted branch.
+        assert.ok(points.slice(1, -1).every((p) => (p - source) * (inserted - source) < 0));
+        return points[1];
+      });
       assert.equal(new Set(tracks).size, 3);
       assert.ok(graph.querySelector(".slipbox-local-branch-gap"));
       assert.ok(Array.from(graph.querySelectorAll("title")).some((title) =>

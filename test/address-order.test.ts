@@ -84,6 +84,13 @@ describe("Natural address ordering", () => {
     assert.ok(compareAddressesNatural("A/0002", "A/00002") < 0);
   });
 
+  test("compares whole text runs before any following number", () => {
+    // At the start, ! precedes 1. After A, the text run A precedes A!.
+    const order = ["", "!", "1", "A", "A1", "A1a2", "A1a10", "A1a!", "A!", "A２"];
+    assert.deepEqual([...order].reverse().sort(compareAddressesNatural), order);
+    assertComparatorLaws(compareAddressesNatural, order);
+  });
+
   test("uses deterministic code-unit order for other runs", () => {
     const input = ["a/2", "A/10", "A/2", "A-2", "α/2"];
     assert.deepEqual([...input].sort(compareAddressesNatural), [
@@ -174,5 +181,27 @@ describe("card-level ordering and insertion", () => {
       "natural",
     );
     assert.deepEqual(filed, snapshot);
+  });
+
+  test("inserts at the same position as sorting across run and path ties", () => {
+    const ordered = [
+      { address: "α/0", path: "a.md" },
+      { address: "α/00", path: "b.md" },
+      { address: "α/2b9", path: "Z/first.md" },
+      { address: "α/2b9", path: "A/same.md" },
+      { address: "α/2b9", path: "B/same.md" },
+      { address: "α/2b10", path: "c.md" },
+      { address: "α/02b1", path: "d.md" },
+      { address: `α/${"9".repeat(200)}`, path: "e.md" },
+      { address: `α/1${"0".repeat(200)}`, path: "f.md" },
+      { address: "α/!", path: "g.md" },
+      { address: "α/😃2", path: "h.md" },
+    ];
+    assert.deepEqual([...ordered].reverse().sort(cardComparatorFor("natural")), ordered);
+    ordered.forEach((card, index) => {
+      const rest = ordered.filter((other) => other !== card);
+      assert.equal(candidateInsertionIndex(rest, card, "natural"), index);
+      assert.equal(candidateInsertionIndex(ordered, card, "natural"), index);
+    });
   });
 });

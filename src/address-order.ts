@@ -17,8 +17,6 @@ export interface InvalidAddress {
 
 export type AddressValidation = ValidAddress | InvalidAddress;
 
-const NATURAL_RUN_PATTERN = /[0-9]+|[^0-9]+/gu;
-
 function containsControlOrLineSeparator(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const codeUnit = value.charCodeAt(index);
@@ -38,22 +36,26 @@ function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function numericMagnitude(run: string): string {
-  const significant = run.replace(/^0+/u, "");
-  return significant === "" ? "0" : significant;
+function isAsciiDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
+function digitEnd(value: string, start: number): number {
+  let end = start + 1;
+  while (end < value.length && isAsciiDigit(value.charCodeAt(end))) end++;
+  return end;
+}
+
+function significantDigits(run: string): string {
+  return run.startsWith("0") ? run.replace(/^0+/u, "") : run;
 }
 
 function compareNumericRuns(left: string, right: string): number {
-  const leftMagnitude = numericMagnitude(left);
-  const rightMagnitude = numericMagnitude(right);
-  if (leftMagnitude.length !== rightMagnitude.length) {
-    return leftMagnitude.length < rightMagnitude.length ? -1 : 1;
-  }
-  const magnitudeComparison = compareCodeUnits(leftMagnitude, rightMagnitude);
-  if (magnitudeComparison !== 0) {
-    return magnitudeComparison;
-  }
-  return left.length < right.length ? -1 : left.length > right.length ? 1 : 0;
+  const a = significantDigits(left);
+  const b = significantDigits(right);
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1;
+  if (a !== b) return compareCodeUnits(a, b);
+  return Math.sign(left.length - right.length);
 }
 
 /** Compare exact strings by deterministic JavaScript/Unicode code-unit order. */
@@ -66,28 +68,32 @@ export function compareAddressesLexicographic(
 
 /** Compare alternating ASCII digit and non-digit runs without bounded numbers. */
 export function compareAddressesNatural(left: string, right: string): number {
-  const leftRuns = left.match(NATURAL_RUN_PATTERN) ?? [];
-  const rightRuns = right.match(NATURAL_RUN_PATTERN) ?? [];
-  const sharedLength = Math.min(leftRuns.length, rightRuns.length);
-
-  for (let index = 0; index < sharedLength; index += 1) {
-    const leftRun = leftRuns[index];
-    const rightRun = rightRuns[index];
-    if (leftRun === undefined || rightRun === undefined) {
+  if (left === right) return 0;
+  // Equal runs always have equal widths, including leading zeroes.
+  const limit = Math.min(left.length, right.length);
+  let i = 0;
+  while (i < limit) {
+    const a = left.charCodeAt(i);
+    const b = right.charCodeAt(i);
+    if (isAsciiDigit(a) && isAsciiDigit(b)) {
+      const end = digitEnd(left, i);
+      const comparison = compareNumericRuns(
+        left.slice(i, end),
+        right.slice(i, digitEnd(right, i)),
+      );
+      if (comparison !== 0) return comparison;
+      i = end;
       continue;
     }
-    const comparison = /^[0-9]/u.test(leftRun) && /^[0-9]/u.test(rightRun)
-      ? compareNumericRuns(leftRun, rightRun)
-      : compareCodeUnits(leftRun, rightRun);
-    if (comparison !== 0) {
-      return comparison;
+    if (a !== b) {
+      // After shared text, a digit ends the shorter text run, even before punctuation.
+      if (i > 0 && isAsciiDigit(a)) return -1;
+      if (i > 0 && isAsciiDigit(b)) return 1;
+      return a < b ? -1 : 1;
     }
+    i++;
   }
-
-  if (leftRuns.length !== rightRuns.length) {
-    return leftRuns.length < rightRuns.length ? -1 : 1;
-  }
-  return compareCodeUnits(left, right);
+  return left.length < right.length ? -1 : 1;
 }
 
 export function addressComparatorFor(
@@ -114,11 +120,9 @@ export function isInferredAddressAncestor(
   if (ordering === "lexicographic") {
     return true;
   }
-  const finalParentCharacter = parent[parent.length - 1] ?? "";
-  const firstAppendedCharacter = candidate[parent.length] ?? "";
   return !(
-    /^[0-9]$/u.test(finalParentCharacter) &&
-    /^[0-9]$/u.test(firstAppendedCharacter)
+    isAsciiDigit(parent.charCodeAt(parent.length - 1)) &&
+    isAsciiDigit(candidate.charCodeAt(parent.length))
   );
 }
 

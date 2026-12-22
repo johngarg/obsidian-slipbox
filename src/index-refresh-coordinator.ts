@@ -36,6 +36,10 @@ export class IndexRefreshCoordinator {
     private readonly environment: IndexRefreshCoordinatorEnvironment,
   ) {}
 
+  get running(): Promise<void> | null {
+    return this.inFlight;
+  }
+
   queue(request: IndexRefreshRequest = {}): void {
     if (this.disposed) {
       return;

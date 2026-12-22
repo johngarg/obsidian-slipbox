@@ -28,6 +28,22 @@ export function cardMetadataRecord(
   };
 }
 
+type CardAddress =
+  | { kind: "ordinary" }
+  | { kind: "unfiled" }
+  | { kind: "filed"; address: string }
+  | { kind: "invalid"; message: string };
+
+export function classifyCardAddress({ hasAddress, address }: CardMetadataRecord): CardAddress {
+  if (!hasAddress) return { kind: "ordinary" };
+  if (address === "" || address === null || address === undefined) return { kind: "unfiled" };
+  if (typeof address !== "string") return { kind: "invalid", message: "address must be text" };
+  const result = validateAddress(address);
+  return result.valid
+    ? { kind: "filed", address: result.address }
+    : { kind: "invalid", message: result.message };
+}
+
 export type FiledCardRecord = AddressedPath;
 
 export interface InvalidCardIssue {
@@ -166,41 +182,19 @@ export function indexCardMetadata(
   const filed: FiledCardRecord[] = [];
 
   for (const record of records) {
-    if (!record.hasAddress) {
-      continue;
-    }
-
-    if (
-      record.address === "" ||
-      record.address === null ||
-      record.address === undefined
-    ) {
+    const state = classifyCardAddress(record);
+    if (state.kind === "unfiled") {
       unfiledPaths.push(record.path);
-      continue;
-    }
-
-    if (typeof record.address !== "string") {
+    } else if (state.kind === "filed") {
+      filed.push({ path: record.path, address: state.address });
+    } else if (state.kind === "invalid") {
       issues.push({
         kind: "invalid",
         severity: "error",
         paths: [record.path],
-        message: `Unsupported ${addressProperty} ${displayValue(record.address)}: address must be text`,
+        message: `Unsupported ${addressProperty} ${displayValue(record.address)}: ${state.message}`,
       });
-      continue;
     }
-
-    const validation = validateAddress(record.address);
-    if (!validation.valid) {
-      issues.push({
-        kind: "invalid",
-        severity: "error",
-        paths: [record.path],
-        message: `Unsupported ${addressProperty} ${displayValue(record.address)}: ${validation.message}`,
-      });
-      continue;
-    }
-
-    filed.push({ path: record.path, address: validation.address });
   }
 
   filed.sort(cardComparatorFor(ordering));

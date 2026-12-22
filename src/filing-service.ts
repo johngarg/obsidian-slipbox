@@ -4,7 +4,7 @@ import { errorMessage } from "./value-utils.js";
 import { validateAddress } from "./address-order.js";
 import type { CardIndexRuntime } from "./card-index-runtime.js";
 import type { CardIndex } from "./card-index.js";
-import type { FiledCardRecord } from "./card-metadata.js";
+import { cardMetadataRecord, classifyCardAddress, type FiledCardRecord } from "./card-metadata.js";
 import type { CardService } from "./card-service.js";
 import type { DeskService } from "./desk-service.js";
 import {
@@ -71,15 +71,8 @@ export class FilingService {
           file,
           (frontmatter: Record<string, unknown>) => {
             const property = this.environment.settings().addressProperty;
-            const hasAddress = Object.prototype.hasOwnProperty.call(
-              frontmatter,
-              property,
-            );
-            const current = frontmatter[property];
-            if (
-              !hasAddress ||
-              !(current === "" || current === null || current === undefined)
-            ) {
+            const live = cardMetadataRecord(file.path, frontmatter, property);
+            if (classifyCardAddress(live).kind !== "unfiled") {
               throw new Error(
                 `The card is no longer unfiled; its ${property} was not changed`,
               );

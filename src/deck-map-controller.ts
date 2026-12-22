@@ -64,6 +64,7 @@ export class DeckMapController {
     this.rootElement = createHtmlElement(container.ownerDocument, "div");
     container.append(this.rootElement);
     this.renderer = new DeckMapRenderer(this.rootElement);
+    this.renderer.setOrientation(this.orientation);
     this.rootElement.addEventListener("pointerdown", this.handlePointerDown);
     this.rootElement.addEventListener("pointermove", this.handlePointerMove);
     this.rootElement.addEventListener("pointerleave", this.handlePointerLeave);
@@ -97,7 +98,10 @@ export class DeckMapController {
     activePath: string | null,
     bookmarkedPaths: ReadonlySet<string>,
     renderedWindow: DeckMapWindow | null,
+    orientation: DeckOrientation = this.orientation,
   ): void {
+    if (this.rootElement.hidden) return;
+    this.applyOrientation(orientation);
     this.cards = cards;
     this.cardIndexByPath = new Map(
       cards.map((card, index) => [card.path, index]),
@@ -111,13 +115,14 @@ export class DeckMapController {
         .map((landmark) => [landmark.path, landmark]),
     );
     this.clearReadout();
-    this.refreshLayout();
+    this.refreshLayout(undefined, true);
   }
 
   updateActive(
     activePath: string | null,
     renderedWindow: DeckMapWindow | null,
   ): void {
+    if (this.rootElement.hidden) return;
     const previousPath = this.activePath;
     this.activePath = activePath;
     this.renderedWindow = renderedWindow;
@@ -134,6 +139,7 @@ export class DeckMapController {
   }
 
   updateBookmarks(bookmarkedPaths: ReadonlySet<string>): void {
+    if (this.rootElement.hidden) return;
     const previous = this.bookmarkedPaths;
     const next = new Set(bookmarkedPaths);
     this.bookmarkedPaths = next;
@@ -147,17 +153,27 @@ export class DeckMapController {
   }
 
   setVisible(visible: boolean): void {
+    if (this.rootElement.hidden === !visible) return;
     this.rootElement.hidden = !visible;
     if (!visible) {
       this.clearReadout();
+      this.railWidth = 0;
+      for (const attr of ["aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) {
+        this.rootElement.removeAttribute(attr);
+      }
     }
   }
 
   setOrientation(orientation: DeckOrientation): void {
+    if (this.applyOrientation(orientation)) this.refreshLayout();
+  }
+
+  private applyOrientation(orientation: DeckOrientation): boolean {
+    if (this.orientation === orientation) return false;
     this.orientation = orientation;
     this.renderer.setOrientation(orientation);
     this.clearReadout();
-    this.refreshLayout();
+    return true;
   }
 
   private axisBounds(): { start: number; extent: number } {
@@ -166,20 +182,19 @@ export class DeckMapController {
     return { start: axis.point(bounds.left, bounds.top), extent: axis.extent(bounds.width, bounds.height) };
   }
 
-  refreshLayout(physicalPixelWidth?: number): void {
-    if (this.disposed) {
-      return;
-    }
+  refreshLayout(physicalPixelWidth?: number, dataChanged = false): void {
+    if (this.disposed || this.rootElement.hidden) return;
     if (this.refreshMapInsets()) physicalPixelWidth = undefined;
     const bounds = this.renderer.railElement.getBoundingClientRect();
-    this.railWidth = Math.max(0, deckAxis(this.orientation).extent(bounds.width, bounds.height));
-    this.devicePixelRatio =
-      physicalPixelWidth !== undefined &&
-        Number.isFinite(physicalPixelWidth) &&
-        physicalPixelWidth > 0 &&
-        this.railWidth > 0
-        ? physicalPixelWidth / this.railWidth
-        : this.ownerWindow?.devicePixelRatio ?? 1;
+    const extent = Math.max(0, deckAxis(this.orientation).extent(bounds.width, bounds.height));
+    const ratio = physicalPixelWidth !== undefined && Number.isFinite(physicalPixelWidth) &&
+        physicalPixelWidth > 0 && extent > 0
+      ? physicalPixelWidth / extent
+      : this.ownerWindow?.devicePixelRatio ?? 1;
+    // Revealing the rail also triggers a resize notification for the same size.
+    if (!dataChanged && extent === this.railWidth && ratio === this.devicePixelRatio) return;
+    this.railWidth = extent;
+    this.devicePixelRatio = ratio;
     const visibleLabels = new Set(
       visibleDeckMapSectionLabels(
         this.sections,
@@ -187,7 +202,16 @@ export class DeckMapController {
         SECTION_LABEL_SPACING,
       ).map((section) => section.path),
     );
-    this.renderer.reconcileSections(this.sections, visibleLabels);
+    // Keep the labelled section when several boundaries share a physical pixel.
+    const width = deckMapPhysicalPixelWidth(this.railWidth, this.devicePixelRatio);
+    const dividers = new Map<number, DeckMapSection>();
+    for (const section of this.sections) {
+      const pixel = deckMapPhysicalPixelBucket(section.startPosition, width);
+      if (!dividers.has(pixel) || visibleLabels.has(section.path)) {
+        dividers.set(pixel, section);
+      }
+    }
+    this.renderer.reconcileSections([...dividers.values()], visibleLabels);
     this.reconcileLandmarks();
     this.updateAria();
   }

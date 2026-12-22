@@ -38,8 +38,9 @@ function subject(overrides: Partial<SlipboxSettings> = {}) {
     isRoot: () => false,
   } as TFolder;
   const root = { path: "", isRoot: () => true } as TFolder;
+  let metadata: Record<string, unknown> = {};
   const app = {
-    metadataCache: { getFileCache: () => null },
+    metadataCache: { getFileCache: () => ({ frontmatter: metadata }) },
     vault: {
       getAbstractFileByPath: (path: string) => existing.get(path) ?? null,
       getFolderByPath: () => configuredFolder,
@@ -99,12 +100,31 @@ function subject(overrides: Partial<SlipboxSettings> = {}) {
     refreshed: () => refreshed,
     openedDesk: () => openedDesk,
     waited: () => waited,
+    setMetadata: (value: Record<string, unknown>) => { metadata = value; },
     setPrompt: (value: NewCardInput | null) => { promptResult = value; },
     loseFolder: () => { configuredFolder = null; },
   };
 }
 
 describe("CardService creation", () => {
+  for (const addressProperty of ["slipbox-id", "signature"]) {
+    test(`distinguishes a missing ${addressProperty} from blank or invalid values`, () => {
+      const { service, setMetadata } = subject({ addressProperty });
+      const note = file("A.md");
+      const other = addressProperty === "signature" ? "slipbox-id" : "signature";
+      setMetadata({ [other]: "12" });
+      assert.equal(service.metadataState(note), "ordinary");
+      for (const [value, expected] of [
+        ["", "unfiled"], [null, "unfiled"], [undefined, "unfiled"],
+        ["A/1", "filed"], [12, "invalid"], [" A", "invalid"], ["A\nB", "invalid"],
+      ] as const) {
+        setMetadata({ [addressProperty]: value });
+        assert.equal(service.metadataState(note), expected);
+        assert.equal(service.isUnfiled(note), expected === "unfiled");
+      }
+    });
+  }
+
   test("cancels prompted creation without side effects", async () => {
     const value = subject();
     value.setPrompt(null);

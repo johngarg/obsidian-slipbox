@@ -22,7 +22,7 @@ import {
 
 export interface DeskServiceEnvironment {
   readonly indexRuntime: CardIndexRuntime;
-  refreshViews(): Promise<void>;
+  refreshViews(reason?: "piles"): Promise<void>;
   notify(message: string): void;
 }
 
@@ -47,7 +47,7 @@ export class DeskService {
 
   async replace(next: DeskState): Promise<void> {
     this.current = next;
-    await this.environment.refreshViews();
+    await this.environment.refreshViews("piles");
   }
 
   /** The first visible layout wins; stale measurements cannot move an existing pile. */
@@ -67,7 +67,7 @@ export class DeskService {
     // Publish after the current render/layout stack, once for the entire batch.
     void Promise.resolve().then(async () => {
       this.positionRefreshPending = false;
-      await this.environment.refreshViews();
+      await this.environment.refreshViews("piles");
     }).catch((error: unknown) => {
       this.environment.notify(`Could not refresh Desk positions: ${errorMessage(error)}`);
     });
@@ -75,17 +75,17 @@ export class DeskService {
 
   async toggleFile(file: TFile): Promise<void> {
     let available = false;
-    await this.environment.indexRuntime.refresh({
-      afterReconcile: () => {
-        available = this.environment.indexRuntime.index.filedByFile(file) !== undefined;
-        if (available) {
-          this.current = toggleFiledCard(
-            this.current,
-            { cardRef: file.path, kind: "filed" },
-            this.createPileId(),
-          );
-        }
-      },
+    const runtime = this.environment.indexRuntime;
+    if (!runtime.index.isCurrentFiledCard(file)) runtime.queue();
+    await runtime.ensureCurrent(() => {
+      available = runtime.index.isCurrentFiledCard(file);
+      if (available) {
+        this.current = toggleFiledCard(
+          this.current,
+          { cardRef: file.path, kind: "filed" },
+          this.createPileId(),
+        );
+      }
     });
     if (!available) {
       this.environment.notify("Only an available filed card can be pulled out.");
@@ -105,8 +105,7 @@ export class DeskService {
   }
 
   async setPileExpanded(pileId: string, expanded: boolean): Promise<void> {
-    this.current = setPileExpanded(this.current, pileId, expanded);
-    await this.environment.refreshViews();
+    await this.replace(setPileExpanded(this.current, pileId, expanded));
   }
 
   async clearPile(pileId: string): Promise<void> {

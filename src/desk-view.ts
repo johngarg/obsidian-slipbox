@@ -15,7 +15,7 @@ import type { CardService } from "./card-service.js";
 import { showCardSignatureOverflowMenu } from "./card-signature-overflow.js";
 import { CardSignatureManager } from "./card-signature.js";
 import { cardHeaderTitle } from "./card-title.js";
-import { setCardTooltip } from "./card-tooltip.js";
+import { clearCardTooltip, setCardTooltip } from "./card-tooltip.js";
 import type { DeskCanvasService } from "./desk-canvas-service.js";
 import {
   cardDropTargetPile,
@@ -105,7 +105,8 @@ export class DeskRenderer {
   private defaultAnchorEl: HTMLElement | null = null;
   private readonly unpositionedPiles = new Map<string, HTMLElement>();
   private workspaceEl: HTMLElement | null = null;
-  private readonly cardHeaderButtonControllers = new Set<CardHeaderButtonController>();
+  private renderedState: DeskState | null = null;
+  private readonly cardHeaderButtonControllers = new Map<string, CardHeaderButtonController>();
   private filingEditor: InlineFilingEditorElements | null = null;
   private suppressClickUntil = 0;
   private pendingCardClickTimer: number | null = null;
@@ -145,7 +146,8 @@ export class DeskRenderer {
   }
 
   clear(): void {
-    for (const controller of this.cardHeaderButtonControllers) {
+    this.renderedState = null;
+    for (const controller of this.cardHeaderButtonControllers.values()) {
       controller.disconnect();
     }
     this.cardHeaderButtonControllers.clear();
@@ -210,6 +212,7 @@ export class DeskRenderer {
     viewedPath: string | null,
   ): void {
     const state = this.plugin.deskService.snapshot;
+    this.renderedState = state;
     const cardCount = state.piles.reduce(
       (total, pile) => total + pile.cards.length,
       0,
@@ -251,6 +254,76 @@ export class DeskRenderer {
       );
     });
     this.previews.drain();
+  }
+
+  /** Membership changes also affect the Deck, map and card actions. Let the
+   * full refresh handle those, and patch only the piles already in this pane. */
+  updatePiles(viewedPath: string | null, prepareRedraw: () => boolean): boolean {
+    const previous = this.renderedState;
+    const next = this.plugin.deskService.snapshot;
+    const parent = this.pilesAnchorEl;
+    if (!previous || !parent || previous.piles.length !== next.piles.length) {
+      return false;
+    }
+
+    const redraw: number[] = [];
+    // Tooltip labels are siblings of their pile. Avoid searching inside the cards.
+    const elements = Array.from(parent.children).filter(
+      (child): child is HTMLElement => child.classList.contains("slipbox-desk-pile"),
+    );
+    if (elements.length !== next.piles.length) return false;
+    const expanded = new Set(next.expandedPileIds);
+    for (const [i, pile] of next.piles.entries()) {
+      const old = previous.piles[i];
+      const element = elements[i];
+      if (!old || old.id !== pile.id || element?.dataset.pileId !== pile.id ||
+        (old.position && !pile.position)) return false;
+      if (old.cards !== pile.cards) {
+        const members = new Set(old.cards);
+        if (members.size !== pile.cards.length || !pile.cards.every(card => members.has(card))) return false;
+        redraw.push(i);
+      } else if (element.hasClass("is-expanded") !== expanded.has(pile.id)) {
+        redraw.push(i);
+      }
+    }
+
+    if (redraw.length && (this.filingEditor || !prepareRedraw())) return false;
+    for (const [i, pile] of next.piles.entries()) {
+      if (pile.position && pile.position !== previous.piles[i]?.position) {
+        this.applyPilePosition(elements[i]!, pile.position);
+        this.unpositionedPiles.delete(pile.id);
+      }
+    }
+    if (redraw.length > 0) this.cancelPendingCardClick();
+    for (const i of redraw) {
+      const pile = next.piles[i]!;
+      const old = elements[i]!;
+      const restoreFocus = old.contains(old.ownerDocument.activeElement);
+      this.releasePile(old);
+      const replacement = this.renderPile(parent, pile, i, pile.position ?? null,
+        expanded.has(pile.id), null, viewedPath);
+      old.replaceWith(replacement);
+      if (restoreFocus) {
+        const target = expanded.has(pile.id)
+          ? replacement.querySelector<HTMLElement>(".is-card-focused") : null;
+        (target ?? replacement).focus({ preventScroll: true });
+      }
+    }
+    this.renderedState = next;
+    this.previews.drain();
+    return true;
+  }
+
+  private releasePile(element: HTMLElement): void {
+    clearCardTooltip(element);
+    this.cardSignatures.removeCard(element);
+    element.querySelectorAll<HTMLElement>(".slipbox-desk-card").forEach((card) => {
+      const path = card.dataset.cardRef;
+      if (!path) return;
+      this.cardHeaderButtonControllers.get(path)?.disconnect();
+      this.cardHeaderButtonControllers.delete(path);
+      this.previews.remove(path);
+    });
   }
 
   /** Called after Deck geometry is settled; existing piles need no measurements. */
@@ -366,7 +439,7 @@ export class DeskRenderer {
     expanded: boolean,
     filing: FilingSessionSnapshot | null,
     viewedPath: string | null,
-  ): void {
+  ): HTMLElement {
     const pileEl = parent.createDiv({
       cls: `slipbox-desk-pile ${expanded ? "is-expanded" : "is-collapsed"}`,
       attr: {
@@ -508,6 +581,7 @@ export class DeskRenderer {
       this.showPileMenu(event, pile);
     });
     this.attachPileDragging(pileEl, dragSurface, pile);
+    return pileEl;
   }
 
   private renderPileCycleButton(
@@ -681,7 +755,7 @@ export class DeskRenderer {
       const controls = identity.createDiv({
         cls: "slipbox-desk-card-actions",
       });
-      this.cardHeaderButtonControllers.add(renderCardHeaderButtons({
+      this.cardHeaderButtonControllers.set(card.cardRef, renderCardHeaderButtons({
         container: controls,
         context: {
           surface: "desk",
@@ -887,7 +961,7 @@ export class DeskRenderer {
     }
     const pileEl = (event.currentTarget as HTMLElement | null)
       ?.closest<HTMLElement>(".slipbox-desk-pile") ?? null;
-    const pileOrigin = pile.position ?? this.renderedPilePosition(pileEl) ?? {
+    const pileOrigin = state.piles[position.pileIndex]?.position ?? this.renderedPilePosition(pileEl) ?? {
       x: 0,
       y: 0,
     };
@@ -1163,7 +1237,8 @@ export class DeskRenderer {
       event,
       (action) => this.actions.runAfterEditing("desk-pile-drag", action),
       () => {
-        const origin = this.renderedPilePosition(element) ?? pile.position ?? {
+        const origin = this.renderedPilePosition(element) ??
+          this.plugin.deskService.snapshot.piles.find((p) => p.id === pile.id)?.position ?? {
           x: 0,
           y: 0,
         };

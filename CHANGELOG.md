@@ -26,14 +26,20 @@ initial public beta.
 
 ### Improved
 
+- Reopening the Deck or pulling out a card reuses the current index. Editing
+  immediately after a pull waits for that card to reach the Desk.
 - Finishing an inline edit and handling delayed updates require fewer scans
   of large card collections.
+- Moving a Desk pile keeps its cards mounted. Expanding, collapsing or cycling
+  it preserves other piles' previews and scroll positions in every pane.
 - Expanded Desk piles load Markdown previews as cards come into view, giving
   focused cards and cards being filed priority.
 - Filing checks now build backlinks and branch graphs only when publishing the
   updated Deck. Typing an address reuses the Deck's existing duplicate lookup.
 - Reuse card lookup maps within each index snapshot and avoid repeated Desk scans
   when rebuilding the Deck map, reducing work in large vaults.
+- The Deck map waits until it is visible to load card details and draws fewer
+  section marks in large collections.
 - Branch View now prepares details only for cards it displays, speeding up
   navigation on long strands.
 

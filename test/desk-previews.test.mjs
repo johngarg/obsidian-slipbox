@@ -110,6 +110,26 @@ function fixture(t, count, { observe = true, render } = {}) {
   };
 }
 
+test('collapsing a pile cancels its pending and observed previews without restarting the queue', async t => {
+  const s = fixture(t, 12);
+  const cards = await s.draw();
+  s.observer.report(cards.slice(1, 10));
+  assert.equal(s.reads.length, 4);
+  await s.deskService.setPileExpanded(s.pile.id, false);
+  assert.equal(s.desk.updatePiles(null, () => true), true);
+  assert.equal(s.observer.targets.size, 0);
+  assert.equal(s.components.size, 0);
+  s.observer.report(cards);
+  for (const read of s.reads) read.finish();
+  await tick();
+  assert.equal(s.reads.length, 5);
+  assert.equal(s.reads[4].path, pathOf(cards[0]));
+  s.reads[4].finish();
+  await tick();
+  assert.deepEqual(s.rendered, [pathOf(cards[0])]);
+  assert.equal(s.peak, 4);
+});
+
 test('1,000 shells defer Markdown, follow the viewport and retain keyboard and drop targets', async t => {
   const s = fixture(t, 1000);
   const cards = await s.draw(), last = cards.at(-1), first = cards[0];

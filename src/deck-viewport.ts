@@ -1,4 +1,3 @@
-import type { DeckGeometry } from "./deck-motion.js";
 import {
   activeIndexForViewport,
   clampViewportPosition,
@@ -10,7 +9,7 @@ import type {
   DeckPositionTarget,
   HorizontalDeckPositionMode,
 } from "./deck-position.js";
-import { deckRenderWindow, type DeckRenderTransition } from "./deck-render-window.js";
+import { deckRenderWindow } from "./deck-render-window.js";
 import {
   pathIsAtOrBelow,
   renamePathReference,
@@ -20,7 +19,7 @@ export interface DeckViewportCard {
   readonly path: string;
 }
 
-/** Immutable ordered snapshot; cached identity is held only weakly. */
+/** Immutable ordered snapshot. */
 export type DeckViewportCards = readonly DeckViewportCard[];
 
 export interface DeckRenderWindow {
@@ -44,31 +43,14 @@ export class DeckViewport {
   private mode: DeckPositionMode | null = null;
   private horizontalMode: HorizontalDeckPositionMode | null = null;
   private renderedWindow: DeckRenderWindow | null = null;
-  private cachedCards: WeakRef<DeckViewportCards> | null = null;
-  private cachedPath: string | null = null;
-  private cachedIndex = -1;
+
+  constructor(
+    private readonly indexForPath: (path: string, cards: DeckViewportCards) => number =
+      (path, cards) => cards.findIndex((card) => card.path === path),
+  ) {}
 
   private anchorIndex(cards: DeckViewportCards): number {
-    if (this.cachedCards?.deref() === cards && this.cachedPath === this.anchor) {
-      return this.cachedIndex;
-    }
-    const index = cardIndex(cards, this.anchor);
-    this.cacheIndex(cards, index);
-    return index;
-  }
-
-  private cacheIndex(cards: DeckViewportCards, index: number): void {
-    if (this.cachedCards?.deref() !== cards) {
-      this.cachedCards = new WeakRef(cards);
-    }
-    this.cachedPath = this.anchor;
-    this.cachedIndex = index;
-  }
-
-  private invalidateIndex(): void {
-    this.cachedCards = null;
-    this.cachedPath = null;
-    this.cachedIndex = -1;
+    return this.anchor === null ? -1 : this.indexForPath(this.anchor, cards);
   }
 
   get snapshot(): DeckViewportSnapshot {
@@ -103,7 +85,6 @@ export class DeckViewport {
     const anchorIndex = this.anchorIndex(cards);
     if (anchorIndex < 0) {
       this.anchor = cards[0]?.path ?? null;
-      this.cacheIndex(cards, this.anchor === null ? -1 : 0);
       this.offset = 0;
       if (this.anchor === null) {
         this.renderedWindow = null;
@@ -124,19 +105,20 @@ export class DeckViewport {
   }
 
   navigate(path: string, cards: DeckViewportCards): boolean {
-    const index = path === this.anchor ? this.anchorIndex(cards) : cardIndex(cards, path);
-    if (index < 0) {
-      return false;
-    }
+    return this.navigateToIndex(this.indexForPath(path, cards), cards);
+  }
+
+  navigateToIndex(index: number, cards: DeckViewportCards): boolean {
+    const path = cards[index]?.path;
+    if (path === undefined) return false;
     const changed = this.anchor !== path;
     this.anchor = path;
-    this.cacheIndex(cards, index);
     this.offset = 0;
     return changed;
   }
 
   selectWithoutMoving(path: string, cards: DeckViewportCards): boolean {
-    const targetIndex = cardIndex(cards, path);
+    const targetIndex = this.indexForPath(path, cards);
     if (targetIndex < 0) {
       return false;
     }
@@ -156,7 +138,6 @@ export class DeckViewport {
       this.offset,
     );
     this.anchor = path;
-    this.cacheIndex(cards, targetIndex);
     return changed;
   }
 
@@ -193,7 +174,6 @@ export class DeckViewport {
     }
     const changed = anchor.path !== this.anchor;
     this.anchor = anchor.path;
-    this.cacheIndex(cards, anchorIndex);
     this.offset = viewportPosition - anchorIndex;
     return changed;
   }
@@ -219,7 +199,6 @@ export class DeckViewport {
       return false;
     }
     this.anchor = renamed;
-    this.invalidateIndex();
     return true;
   }
 
@@ -228,7 +207,6 @@ export class DeckViewport {
       return false;
     }
     this.anchor = null;
-    this.invalidateIndex();
     this.offset = 0;
     return true;
   }
@@ -242,32 +220,16 @@ export class DeckViewport {
     }
   }
 
-  recordRenderedWindow(
-    cards: DeckViewportCards,
-    geometry: DeckGeometry,
-    transition?: DeckRenderTransition,
-  ): DeckRenderWindow | null {
-    const anchorIndex = this.anchorIndex(cards);
-    if (anchorIndex < 0 || cards.length === 0) {
-      this.renderedWindow = null;
-      return null;
-    }
-    this.renderedWindow = deckRenderWindow(cards.length, geometry, transition);
+  recordRenderedWindow(indices: readonly number[]): DeckRenderWindow | null {
+    this.renderedWindow = deckRenderWindow(indices);
     return this.renderedWindow;
   }
 
   reset(): void {
     this.anchor = null;
-    this.invalidateIndex();
     this.offset = 0;
     this.mode = null;
     this.horizontalMode = null;
     this.renderedWindow = null;
   }
-}
-
-function cardIndex(cards: DeckViewportCards, path: string | null): number {
-  return path === null
-    ? -1
-    : cards.findIndex((card) => card.path === path);
 }

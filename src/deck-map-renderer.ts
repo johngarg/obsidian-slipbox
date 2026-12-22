@@ -9,7 +9,7 @@ import type { DeckOrientation } from "./settings.js";
 
 interface SectionElements {
   readonly root: HTMLElement;
-  readonly label: HTMLElement;
+  label?: HTMLElement;
 }
 
 /** Reconcile the decorative rail DOM by stable section, path, and bucket IDs. */
@@ -79,10 +79,9 @@ export class DeckMapRenderer {
           "span",
           "slipbox-deck-map-section-divider",
         );
-        const label = this.create("span", "slipbox-deck-map-section-label");
-        root.append(divider, label);
+        root.append(divider);
         this.sectionLayer.append(root);
-        elements = { root, label };
+        elements = { root };
         this.sectionElements.set(section.path, elements);
       }
       elements.root.classList.toggle("is-first", index === 0);
@@ -94,11 +93,16 @@ export class DeckMapRenderer {
         "--slipbox-deck-map-section-end",
         String(section.endPosition),
       );
-      elements.label.textContent = section.label;
-      elements.label.classList.toggle(
-        "is-hidden",
-        !visibleLabels.has(section.path),
-      );
+      if (visibleLabels.has(section.path)) {
+        if (!elements.label) {
+          elements.label = this.create("span", "slipbox-deck-map-section-label");
+          elements.root.append(elements.label);
+        }
+        elements.label.textContent = section.label;
+      } else if (elements.label) {
+        elements.label.remove();
+        delete elements.label;
+      }
     }
     for (const [path, elements] of this.sectionElements) {
       if (retained.has(path)) {

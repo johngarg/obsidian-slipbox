@@ -130,8 +130,7 @@
   background: var(--background-modifier-border-hover);
 }
 
-.slipbox-deck-map-readout.is-hidden,
-.slipbox-deck-map-section-label.is-hidden {
+.slipbox-deck-map-readout.is-hidden {
   display: none;
 }
 

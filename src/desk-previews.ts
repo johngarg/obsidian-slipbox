@@ -132,6 +132,17 @@ export class DeskPreviews {
     preview.done?.();
   }
 
+  remove(path: string): void {
+    const preview = this.cards.get(path);
+    if (!preview) return;
+    this.cards.delete(path);
+    this.observer?.unobserve(preview.card);
+    if (this.focused === preview) this.focused = undefined;
+    this.priority.delete(preview);
+    this.visible.delete(preview);
+    this.unmount(preview);
+  }
+
   clear(): void {
     this.observer?.disconnect();
     this.observer = null;

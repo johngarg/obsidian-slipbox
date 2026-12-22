@@ -109,7 +109,7 @@ export default class SlipboxPlugin extends Plugin {
     });
     this.deskService = new DeskService({
       indexRuntime: this.indexRuntime,
-      refreshViews: () => this.refreshDeckViews(),
+      refreshViews: (reason) => this.refreshDeckViews(reason),
       notify: (message) => { new Notice(message); },
     });
     const cacheWaiter = new MetadataCacheWaiter<TFile>({
@@ -252,7 +252,7 @@ export default class SlipboxPlugin extends Plugin {
   }
 
   async openDeck(): Promise<DeckView> {
-    await this.indexRuntime.refresh();
+    await this.indexRuntime.ensureCurrent();
     return this.revealDeck();
   }
 

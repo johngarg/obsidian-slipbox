@@ -17,6 +17,8 @@ initial public beta.
 
 ### Improved
 
+- Expanded Desk piles load Markdown previews as cards come into view, giving
+  focused cards and cards being filed priority.
 - Reuse card lookup maps within each index snapshot and avoid repeated Desk scans
   when rebuilding the Deck map, reducing work in large vaults.
 

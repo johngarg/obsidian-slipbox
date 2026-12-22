@@ -671,6 +671,9 @@ export class DeckView extends ItemView {
 
   private setCardFocus(focus: CardFocus | null): void {
     this.assignCardFocus(focus);
+    if (this.cardFocus?.surface === "desk") {
+      this.deskRenderer.prioritizePreview(this.cardFocus.path);
+    }
     this.applyCardFocusClasses();
   }
 
@@ -2036,12 +2039,11 @@ export class DeckView extends ItemView {
     const deckCards = space.createDiv({ cls: "slipbox-deck-cards" });
     this.deckCardsEl = deckCards;
     this.setDeckInFront(this.deckInFront);
-    const deskJob = this.deskRenderer.render(
+    this.deskRenderer.render(
       stage,
       space,
       this.filingSession.snapshot,
       this.viewedCardSession.snapshot?.path ?? null,
-      () => version === this.renderVersion,
     );
     const filed = this.plugin.index.snapshot.filed;
     if (filed.length === 0) {
@@ -2053,11 +2055,6 @@ export class DeckView extends ItemView {
       await this.renderCardWindow(deckCards, filed, activeIndex, deckVersion);
     }
 
-    if (version !== this.renderVersion) {
-      return;
-    }
-
-    await deskJob;
     if (version !== this.renderVersion) {
       return;
     }

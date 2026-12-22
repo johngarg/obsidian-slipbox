@@ -1,5 +1,5 @@
 import { findDeskCard } from "./dom.js";
-import { Component, MarkdownRenderer, Menu, TFile, setIcon, type App } from "obsidian";
+import { Menu, TFile, setIcon, type App } from "obsidian";
 import { CardLinkPresenter } from "./card-link-presenter.js";
 
 import type { BookmarkService } from "./bookmark-service.js";
@@ -24,6 +24,7 @@ import {
   pilePositionAtWorkspacePoint,
 } from "./desk-drop.js";
 import { isDeskCardFocusTarget } from "./desk-focus.js";
+import { DeskPreviews } from "./desk-previews.js";
 import type { DeskService } from "./desk-service.js";
 import {
   cardPosition,
@@ -52,8 +53,6 @@ import {
   beginPointerActionAfterGate,
   beginThresholdPointerDrag,
 } from "./pointer-drag.js";
-import { applyRenderedBranchLinkOutlines } from "./rendered-branch-links.js";
-import { applyRenderedLinkAccessibility } from "./rendered-link-interactions.js";
 import type { SlipboxAction, SlipboxSettings } from "./settings.js";
 import { automaticPileWorkspacePosition } from "./workspace-layout.js";
 
@@ -100,8 +99,7 @@ export interface DeskViewActions {
 }
 
 export class DeskRenderer {
-  private components = new Map<string, Component>();
-  private previews = new Map<string, HTMLElement>();
+  private readonly previews: DeskPreviews;
   private rootEl: HTMLElement | null = null;
   private pilesAnchorEl: HTMLElement | null = null;
   private defaultAnchorEl: HTMLElement | null = null;
@@ -128,6 +126,7 @@ export class DeskRenderer {
       activate: (path) => this.actions.jumpToFiledCard(path),
       runAfterEditing: (reason, action) => this.actions.runAfterEditing(reason, action),
     });
+    this.previews = new DeskPreviews(this.app, this.plugin, this.links);
     this.cardSignatures = new CardSignatureManager({
       showBranchLabels: () => this.plugin.settings.showBranchLabels,
       showTooltips: () => this.plugin.settings.showTooltips,
@@ -155,10 +154,6 @@ export class DeskRenderer {
     if (this.filingEditor !== null) {
       this.actions.filingInputFocusChanged(false);
     }
-    for (const component of this.components.values()) {
-      component.unload();
-    }
-    this.components.clear();
     this.previews.clear();
     this.rootEl = null;
     this.pilesAnchorEl = null;
@@ -188,34 +183,12 @@ export class DeskRenderer {
     });
   }
 
-  async rerenderPath(file: TFile): Promise<void> {
-    const preview = this.previews.get(file.path);
-    if (preview === undefined) {
-      return;
-    }
-    this.components.get(file.path)?.unload();
-    const component = new Component();
-    component.load();
-    this.components.set(file.path, component);
-    preview.empty();
-    preview.addClass("markdown-rendered");
-    try {
-      await MarkdownRenderer.render(
-        this.app,
-        await this.plugin.index.readBody(file),
-        preview,
-        file.path,
-        component,
-      );
-      this.links.outline(preview, file);
-      applyRenderedLinkAccessibility(
-        preview,
-        this.plugin.settings.followLinksFromCards,
-        this.plugin.settings.showTooltips,
-      );
-    } catch {
-      preview.setText("Preview unavailable");
-    }
+  rerenderPath(file: TFile): Promise<void> {
+    return this.previews.rerender(file);
+  }
+
+  prioritizePreview(path: string): void {
+    this.previews.prioritize(path);
   }
 
   refreshBranchMetadata(): void {
@@ -223,30 +196,19 @@ export class DeskRenderer {
   }
 
   refreshBranchLinkOutlines(): void {
-    for (const [path, preview] of this.previews) {
-      const file = this.plugin.index.fileAtPath(path);
-      if (file instanceof TFile) {
-        this.links.outline(preview, file);
-      } else {
-        applyRenderedBranchLinkOutlines(preview, {
-          enabled: false,
-          links: [],
-        });
-      }
-    }
+    this.previews.refreshBranchLinkOutlines();
   }
 
   scheduleBranchLayout(): void {
     this.cardSignatures.scheduleLayout();
   }
 
-  async render(
+  render(
     stage: HTMLElement,
     space: HTMLElement,
     filing: FilingSessionSnapshot | null,
     viewedPath: string | null,
-    isCurrent: () => boolean,
-  ): Promise<void> {
+  ): void {
     const state = this.plugin.deskService.snapshot;
     const cardCount = state.piles.reduce(
       (total, pile) => total + pile.cards.length,
@@ -276,9 +238,9 @@ export class DeskRenderer {
       return;
     }
 
-    const jobs: Promise<void>[] = [];
+    this.previews.observe(stage);
     state.piles.forEach((pile, pileIndex) => {
-      jobs.push(...this.renderPile(
+      this.renderPile(
         piles,
         pile,
         pileIndex,
@@ -286,10 +248,9 @@ export class DeskRenderer {
         state.expandedPileIds.includes(pile.id),
         filing,
         viewedPath,
-        isCurrent,
-      ));
+      );
     });
-    await Promise.all(jobs);
+    this.previews.drain();
   }
 
   /** Called after Deck geometry is settled; existing piles need no measurements. */
@@ -405,8 +366,7 @@ export class DeskRenderer {
     expanded: boolean,
     filing: FilingSessionSnapshot | null,
     viewedPath: string | null,
-    isCurrent: () => boolean,
-  ): Promise<void>[] {
+  ): void {
     const pileEl = parent.createDiv({
       cls: `slipbox-desk-pile ${expanded ? "is-expanded" : "is-collapsed"}`,
       attr: {
@@ -495,7 +455,7 @@ export class DeskRenderer {
       cls: "slipbox-desk-sequence",
     });
     const visibleCards = expanded ? pile.cards : pile.cards.slice(0, 1);
-    const jobs = visibleCards.map((card, cardIndex) => this.renderCard(
+    visibleCards.forEach((card, cardIndex) => this.renderCard(
       sequence,
       pile,
       card,
@@ -504,7 +464,6 @@ export class DeskRenderer {
       expanded,
       filing,
       viewedPath,
-      isCurrent,
     ));
 
     pileEl.addEventListener("click", (event) => {
@@ -549,7 +508,6 @@ export class DeskRenderer {
       this.showPileMenu(event, pile);
     });
     this.attachPileDragging(pileEl, dragSurface, pile);
-    return jobs;
   }
 
   private renderPileCycleButton(
@@ -600,7 +558,7 @@ export class DeskRenderer {
     )?.focus({ preventScroll: true });
   }
 
-  private async renderCard(
+  private renderCard(
     parent: HTMLElement,
     pile: DeskPile,
     card: DeskCard,
@@ -609,8 +567,7 @@ export class DeskRenderer {
     expanded: boolean,
     filing: FilingSessionSnapshot | null,
     viewedPath: string | null,
-    isCurrent: () => boolean,
-  ): Promise<void> {
+  ): void {
     const file = this.plugin.index.fileAtPath(card.cardRef);
     if (!(file instanceof TFile)) {
       return;
@@ -772,13 +729,11 @@ export class DeskRenderer {
       return;
     }
 
-    const preview = miniature.createDiv({
-      cls: "slipbox-desk-card-preview markdown-rendered",
-    });
-    this.previews.set(file.path, preview);
-    preview.addEventListener("dblclick", (event) => {
+    this.previews.add(miniature, file, expanded, isFocused || isFilingSource);
+    miniature.addEventListener("dblclick", (event) => {
       if (
-        event.targetNode?.instanceOf(Element) === true &&
+        event.targetNode?.instanceOf(Element) !== true ||
+        event.targetNode.closest(".slipbox-desk-card-preview") === null ||
         event.targetNode.closest(
           "a, button, input, textarea, select, [contenteditable='true']",
         ) !== null
@@ -791,30 +746,6 @@ export class DeskRenderer {
       this.actions.focusDeskCard(card.cardRef, pile.id);
       this.actions.runAction("edit-card");
     });
-    this.links.attach(preview, file.path, "desk-rendered-link");
-    const component = new Component();
-    component.load();
-    this.components.set(file.path, component);
-    try {
-      const body = await this.plugin.index.readBody(file);
-      if (isCurrent()) {
-        await MarkdownRenderer.render(
-          this.app,
-          body,
-          preview,
-          file.path,
-          component,
-        );
-        this.links.outline(preview, file);
-        applyRenderedLinkAccessibility(
-          preview,
-          this.plugin.settings.followLinksFromCards,
-          this.plugin.settings.showTooltips,
-        );
-      }
-    } catch {
-      preview.setText("Preview unavailable");
-    }
 
     miniature.addEventListener("click", (event) => {
       this.actions.focusDeskCard(card.cardRef, pile.id);

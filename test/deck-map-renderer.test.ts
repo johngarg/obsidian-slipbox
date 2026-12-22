@@ -141,22 +141,14 @@ describe("Deck-map sparse rail DOM", () => {
     assert.ok(first);
     assert.ok(middle);
     assert.equal(first.classList.contains("is-first"), true);
-    assert.equal(
-      middle.querySelector(".slipbox-deck-map-section-label")
-        ?.classList.contains("is-hidden"),
-      true,
-    );
+    assert.equal(middle.querySelector(".slipbox-deck-map-section-label"), null);
 
     value.renderer.reconcileSections(sections, new Set(sections.map(({ path }) => path)));
     assert.equal(
       value.root.querySelector('[data-slipbox-deck-map-section-path="a.md"]'),
       first,
     );
-    assert.equal(
-      middle.querySelector(".slipbox-deck-map-section-label")
-        ?.classList.contains("is-hidden"),
-      false,
-    );
+    assert.ok(middle.querySelector(".slipbox-deck-map-section-label"));
   });
 
   test("updates and clears the pointer readout without stale DOM", () => {

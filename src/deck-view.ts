@@ -1374,7 +1374,7 @@ export class DeckView extends ItemView {
           this.deckMapVisibility,
           this.plugin.settings.showDeckMap,
         );
-        this.applyDeckMapVisibility();
+        this.reconcileDeckMap();
         break;
       case "bookmarks":
         this.showBookmarks();
@@ -2020,7 +2020,6 @@ export class DeckView extends ItemView {
 
     const shell = this.ensureDeckShell();
     this.reconcileDeckMap();
-    this.applyDeckMapVisibility();
 
     const stage = shell.createDiv({ cls: "slipbox-deck-stage" });
     this.stageEl = stage;
@@ -2130,21 +2129,22 @@ export class DeckView extends ItemView {
   }
 
   private reconcileDeckMap(): void {
-    this.deckMapController?.setOrientation(this.plugin.settings.deckOrientation);
-    this.deckMapController?.reconcile(
+    const controller = this.deckMapController;
+    if (!controller) return;
+    const visible = deckMapIsVisible(
+      this.deckMapVisibility,
+      this.plugin.settings.showDeckMap,
+      this.plugin.index.snapshot.filed.length,
+    );
+    controller.setVisible(visible);
+    if (!visible) return;
+    controller.reconcile(
       this.deckMapCards(),
       this.deckViewport.anchorPath,
       this.bookmarkedPaths(),
       this.deckViewport.snapshot.renderedWindow,
+      this.plugin.settings.deckOrientation,
     );
-  }
-
-  private applyDeckMapVisibility(): void {
-    this.deckMapController?.setVisible(deckMapIsVisible(
-      this.deckMapVisibility,
-      this.plugin.settings.showDeckMap,
-      this.plugin.index.snapshot.filed.length,
-    ));
   }
 
   private completePendingDeckCommand(

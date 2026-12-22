@@ -34,6 +34,8 @@ initial public beta.
   updated Deck. Typing an address reuses the Deck's existing duplicate lookup.
 - Reuse card lookup maps within each index snapshot and avoid repeated Desk scans
   when rebuilding the Deck map, reducing work in large vaults.
+- The Deck map waits until it is visible to load card details and draws fewer
+  section marks in large collections.
 - Branch View now prepares details only for cards it displays, speeding up
   navigation on long strands.
 

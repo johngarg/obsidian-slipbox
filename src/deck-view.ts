@@ -2637,15 +2637,17 @@ export class DeckView extends ItemView {
         request.file,
         request.preview,
       );
-      if (result.status === "preview-changed") {
-        this.filingSession.finishConfirmation();
-        await this.renderDeck(restoreFilingInputFocus);
-        new Notice("The Deck changed. Review the updated position and confirm again.");
-        return;
-      }
-      if (result.status === "failed") {
-        this.filingSession.finishConfirmation();
-        await this.renderDeck(restoreFilingInputFocus);
+      if (result.status !== "filed") {
+        // Keep confirmation locked until the shared index reflects the change.
+        await this.plugin.indexRuntime.refresh({
+          afterReconcile: () => this.filingSession.finishConfirmation(),
+        });
+        if (restoreFilingInputFocus) {
+          this.focusFilingInput();
+        }
+        if (result.status === "preview-changed" && this.filingSession.canConfirm) {
+          new Notice("The Deck changed. Review the updated position and confirm again.");
+        }
         return;
       }
       this.filingSession.complete();

@@ -24,7 +24,7 @@ test("culling contains every intersecting rotated footprint at every layout extr
         for (const splay of [0, 5])
           for (const panOffset of [-3000, 0, 3000]) {
             const options = { ...geometry, ...dimensions, orientation, model, spread, splay, panOffset };
-            const window = deckRenderWindow(300, options);
+            const window = deckRenderWindow(deckRenderedIndices(300, options));
             assert.ok(window);
             assert.ok(window.start <= 100 && window.end >= 100);
             for (let index = 0; index < 300; index++) {
@@ -37,10 +37,10 @@ test("culling contains every intersecting rotated footprint at every layout extr
               }
             }
           }
-  const window = deckRenderWindow(300, geometry);
+  const window = deckRenderWindow(deckRenderedIndices(300, geometry));
   assert.ok(window && window.end - window.start > 48);
-  assert.equal(deckRenderWindow(0, geometry), null);
-  assert.deepEqual(deckRenderWindow(1, { ...geometry, anchorIndex: 0, viewportPosition: 0 }), { start: 0, end: 0 });
+  assert.equal(deckRenderWindow(deckRenderedIndices(0, geometry)), null);
+  assert.deepEqual(deckRenderWindow(deckRenderedIndices(1, { ...geometry, anchorIndex: 0, viewportPosition: 0 })), { start: 0, end: 0 });
 });
 
 test("bookmarks use Drawer gap and spatial pan", () => {

@@ -6,6 +6,7 @@ import {
   type DeckViewportCards,
 } from "../src/deck-viewport.js";
 
+import { deckRenderedIndices } from "../src/deck-render-window.js";
 import type { DeckGeometry } from "../src/deck-motion.js";
 function geometry(anchorIndex: number, spread = 1): DeckGeometry {
   return { anchorIndex, viewportPosition: anchorIndex, spread, cardWidth: 100, cardHeight: 100,
@@ -47,7 +48,7 @@ describe("DeckViewport", () => {
 
     viewport.setPositionMode("bottom");
     assert.equal(viewport.snapshot.positionModeOverride, "bottom");
-    viewport.recordRenderedWindow(TEN_CARDS, geometry(0));
+    viewport.recordRenderedWindow(deckRenderedIndices(TEN_CARDS.length, geometry(0)));
     viewport.reset();
     assert.deepEqual(viewport.snapshot, {
       anchorPath: null,
@@ -184,26 +185,26 @@ describe("DeckViewport", () => {
     const viewport = new DeckViewport();
     viewport.navigate("10.md", deck);
 
-    assert.deepEqual(viewport.recordRenderedWindow(deck, geometry(Number(viewport.anchorPath?.split(".")[0]))), {
+    assert.deepEqual(viewport.recordRenderedWindow(deckRenderedIndices(deck.length, geometry(Number(viewport.anchorPath?.split(".")[0])))), {
       start: 7,
       end: 13,
     });
-    assert.deepEqual(viewport.recordRenderedWindow(deck, geometry(10, 0.2)), {
+    assert.deepEqual(viewport.recordRenderedWindow(deckRenderedIndices(deck.length, geometry(10, 0.2))), {
       start: 3,
       end: 17,
     });
-    assert.deepEqual(viewport.recordRenderedWindow(deck, geometry(10, 0.05)), {
+    assert.deepEqual(viewport.recordRenderedWindow(deckRenderedIndices(deck.length, geometry(10, 0.05))), {
       start: 0,
       end: 23,
     });
 
     viewport.navigate("0.md", deck);
-    assert.deepEqual(viewport.recordRenderedWindow(deck, geometry(Number(viewport.anchorPath?.split(".")[0]))), {
+    assert.deepEqual(viewport.recordRenderedWindow(deckRenderedIndices(deck.length, geometry(Number(viewport.anchorPath?.split(".")[0])))), {
       start: 0,
       end: 3,
     });
     viewport.navigate("23.md", deck);
-    assert.deepEqual(viewport.recordRenderedWindow(deck, geometry(Number(viewport.anchorPath?.split(".")[0]))), {
+    assert.deepEqual(viewport.recordRenderedWindow(deckRenderedIndices(deck.length, geometry(Number(viewport.anchorPath?.split(".")[0])))), {
       start: 20,
       end: 23,
     });
@@ -211,7 +212,20 @@ describe("DeckViewport", () => {
 });
 
 
-describe("DeckViewport anchor cache", () => {
+describe("DeckViewport path lookup", () => {
+  test("selects an exact duplicate-address path and keeps a separate anchor in the map range", () => {
+    const deck = [{ path: "a.md", address: "2" }, { path: "b.md", address: "2" }];
+    const viewport = new DeckViewport((path) => path === "b.md" ? 1 : 0);
+    assert.ok(viewport.navigate("b.md", deck));
+    assert.equal(viewport.anchorPath, "b.md");
+    for (const orientation of ["horizontal", "vertical"] as const) {
+      const indices = deckRenderedIndices(200, { ...geometry(1), orientation, viewportPosition: 150 });
+      assert.equal(indices[0], 1);
+      assert.ok(indices[1]! > 100);
+      assert.deepEqual(viewport.recordRenderedWindow(indices), { start: 1, end: indices.at(-1) });
+    }
+  });
+
   test("reuses known indices through continuous and discrete navigation", () => {
     const deck = Array.from({ length: 10000 }, (_, index) => ({ path: `${index}.md` }));
     let scans = 0;
@@ -220,18 +234,19 @@ describe("DeckViewport anchor cache", () => {
       scans++;
       return findIndex(predicate, thisArg);
     };
-    const viewport = new DeckViewport();
+    const indices = new Map(deck.map(({ path }, index) => [path, index]));
+    const viewport = new DeckViewport((path) => indices.get(path) ?? -1);
     viewport.navigate("9000.md", deck);
     for (let step = 0; step < 1000; step++) {
       viewport.panTo(viewport.position(deck) + (step < 500 ? 0.1 : -0.1), deck);
       viewport.placeAt(viewport.position(deck), deck);
-      viewport.recordRenderedWindow(deck, geometry(viewport.position(deck)));
+      viewport.recordRenderedWindow(deckRenderedIndices(deck.length, geometry(viewport.position(deck))));
     }
     assert.ok(Math.abs(viewport.position(deck) - 9000) < 1e-6);
     viewport.moveBy(2, deck);
     viewport.placeAt(9002, deck);
     assert.equal(viewport.position(deck), 9002);
-    assert.equal(scans, 1);
+    assert.equal(scans, 0);
   });
 
   test("resolves new snapshot order and path changes without stale indices", () => {

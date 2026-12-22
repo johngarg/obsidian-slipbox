@@ -20,6 +20,16 @@ const load = await bundleFixture(`
 `);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-7, `${actual} != ${expected}`);
+test("scroll offsets survive only for paths in the current snapshot", () => {
+  const { DeckView } = load(new Proxy({}, { get: () => class {} }), {});
+  const view = Object.create(DeckView.prototype);
+  view.cardScrollPositions = new Map([["keep.md", 17], ["removed.md", 28]]);
+  const byPath = new Map([["keep.md", {}]]);
+  view.plugin = { index: { filedByPath: (path) => byPath.get(path) } };
+  view.reconcileScrollPositions();
+  assert.deepEqual([...view.cardScrollPositions], [["keep.md", 17]]);
+});
+
 const stylesheet = readFileSync('styles.css', 'utf8');
 
 // Real navigation, mounting, retention, listeners and animation scheduling;

@@ -50,8 +50,7 @@ export function deckRenderedIndices(count: number, geometry: DeckGeometry, trans
 }
 
 /** The map describes the enclosing range; rendering may retain a separate anchor. */
-export function deckRenderWindow(count: number, geometry: DeckGeometry, transition?: DeckRenderTransition): DeckRenderWindow | null {
-  const indices = deckRenderedIndices(count, geometry, transition);
+export function deckRenderWindow(indices: readonly number[]): DeckRenderWindow | null {
   const start = indices[0];
   const end = indices[indices.length - 1];
   return start === undefined || end === undefined ? null : { start, end };

@@ -217,7 +217,7 @@ export class DeckView extends ItemView {
    * keystroke while a modal holds focus.
    */
   override navigation = false;
-  private readonly deckViewport = new DeckViewport();
+  private readonly deckViewport = new DeckViewport((path) => this.plugin.index.filedIndexForPath(path));
   private cardFocus: CardFocus | null = null;
   private lastFocusedPileId: string | null = null;
   private lastPileFocusWasViewed = false;
@@ -1901,7 +1901,7 @@ export class DeckView extends ItemView {
     } else {
       this.beginDrawerTransition();
     }
-    this.deckViewport.navigate(path, this.plugin.index.snapshot.filed);
+    this.deckViewport.navigateToIndex(targetIndex, this.plugin.index.snapshot.filed);
     this.followViewportAnchor(previousAnchor);
     const restoreFilingInputFocus = this.isFilingInputFocused;
     // Anchor navigation changes the Deck window, not the surrounding Desk or
@@ -2275,15 +2275,8 @@ export class DeckView extends ItemView {
   ): Promise<void> {
     const geometry = this.deckMotionGeometry();
     const transition = this.drawerTransition.rendering(geometry.timestamp, VIEWPORT_CENTER_DURATION_MS);
-    const renderedWindow = this.deckViewport.recordRenderedWindow(
-      filed,
-      geometry,
-      transition,
-    );
-    if (renderedWindow === null) {
-      return;
-    }
     const indices = deckRenderedIndices(filed.length, geometry, transition);
+    if (this.deckViewport.recordRenderedWindow(indices) === null) return;
     const wanted = new Set(indices.map((index) => filed[index]?.path));
     const transitioning = this.drawerTransition.active(geometry.timestamp, VIEWPORT_CENTER_DURATION_MS);
     this.renderedCards = this.renderedCards.filter((element) => {
@@ -3290,9 +3283,10 @@ export class DeckView extends ItemView {
       return;
     }
     const transition = this.drawerTransition.rendering(geometry.timestamp, VIEWPORT_CENTER_DURATION_MS);
-    const desired = deckRenderWindow(this.plugin.index.snapshot.filed.length, geometry, transition);
+    const indices = deckRenderedIndices(this.plugin.index.snapshot.filed.length, geometry, transition);
+    const desired = deckRenderWindow(indices);
     const previous = this.deckViewport.snapshot.renderedWindow;
-    const wanted = new Set(deckRenderedIndices(this.plugin.index.snapshot.filed.length, geometry, transition));
+    const wanted = new Set(indices);
     const transitioning = this.drawerTransition.active(geometry.timestamp, VIEWPORT_CENTER_DURATION_MS);
     const hasSurplus = this.renderedCards.some((card) =>
       !wanted.has(Number(card.dataset.index)) && !this.retainMountedCard(card, geometry, transitioning));
@@ -3467,11 +3461,8 @@ export class DeckView extends ItemView {
   }
 
   private reconcileScrollPositions(): void {
-    const availablePaths = new Set(
-      this.plugin.index.snapshot.filed.map((card) => card.path),
-    );
     for (const path of this.cardScrollPositions.keys()) {
-      if (!availablePaths.has(path)) {
+      if (this.plugin.index.filedByPath(path) === undefined) {
         this.cardScrollPositions.delete(path);
       }
     }

@@ -12,42 +12,38 @@ export interface BacklinkFit {
 /**
  * Derive unique filed-card backlinks from Obsidian's resolved file graph.
  *
- * The filed collection has already excluded ordinary, unfiled, and malformed
- * notes. Keeping the result keyed by target path preserves exact file identity
- * while the retained records provide address presentation.
+ * The snapshot inserts paths in Deck order, so each target's sources arrive
+ * in display order even when addresses repeat.
  */
 export function indexFiledBacklinks<T extends FiledCardRecord>(
-  filed: readonly T[],
+  filedByPath: ReadonlyMap<string, T>,
   resolvedLinks: ResolvedLinks,
 ): ReadonlyMap<string, readonly T[]> {
-  const filedByPath = new Map(filed.map((card) => [card.path, card]));
-  const filedRank = new Map(filed.map((card, index) => [card.path, index]));
   const sourcesByTarget = new Map<string, T[]>();
 
-  for (const [sourcePath, destinations] of Object.entries(resolvedLinks)) {
-    const source = filedByPath.get(sourcePath);
-    if (source === undefined) {
+  for (const source of filedByPath.values()) {
+    const destinations = resolvedLinks[source.path];
+    if (destinations === undefined) {
       continue;
     }
 
     for (const [targetPath, count] of Object.entries(destinations)) {
       if (
         count <= 0 ||
-        sourcePath === targetPath ||
+        source.path === targetPath ||
         !filedByPath.has(targetPath)
       ) {
         continue;
       }
-      const sources = sourcesByTarget.get(targetPath) ?? [];
-      sources.push(source);
-      sourcesByTarget.set(targetPath, sources);
+      const sources = sourcesByTarget.get(targetPath);
+      if (sources === undefined) {
+        sourcesByTarget.set(targetPath, [source]);
+      } else {
+        sources.push(source);
+      }
     }
   }
 
-  for (const sources of sourcesByTarget.values()) {
-    sources.sort((left, right) =>
-      (filedRank.get(left.path) ?? -1) - (filedRank.get(right.path) ?? -1));
-  }
   return sourcesByTarget;
 }
 

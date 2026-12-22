@@ -4,17 +4,20 @@ import { describe, it } from "node:test";
 import {
   fitMeasuredBacklinkPrefix,
   indexFiledBacklinks,
+  type ResolvedLinks,
 } from "../src/backlinks.js";
 import {
+  buildFiledCardLookups,
   indexCardMetadata,
   type CardMetadataRecord,
 } from "../src/card-metadata.js";
 
 function backlinks(
   records: readonly CardMetadataRecord[],
-  resolvedLinks: Readonly<Record<string, Readonly<Record<string, number>>>>,
-): ReadonlyMap<string, readonly { readonly address: string; readonly path: string }[]> {
-  return indexFiledBacklinks(indexCardMetadata(records).filed, resolvedLinks);
+  resolvedLinks: ResolvedLinks,
+) {
+  const { byPath } = buildFiledCardLookups(indexCardMetadata(records).filed);
+  return indexFiledBacklinks(byPath, resolvedLinks);
 }
 
 function filed(path: string, address: string): CardMetadataRecord {
@@ -22,7 +25,7 @@ function filed(path: string, address: string): CardMetadataRecord {
 }
 
 describe("filed backlink index", () => {
-  it("deduplicates occurrences and sorts unique sources in filing order", () => {
+  it("lists each source once in Deck order even when the graph is reversed", () => {
     const result = backlinks(
       [
         filed("target.md", "21/3b"),
@@ -32,11 +35,12 @@ describe("filed backlink index", () => {
       ],
       {
         "late.md": { "target.md": 1 },
-        "first.md": { "target.md": 3 },
-        "middle.md": { "target.md": 1 },
+        "middle.md": { "target.md": 1, "late.md": 0 },
+        "first.md": { "target.md": 3, "middle.md": -1 },
       },
     );
 
+    assert.equal(result.size, 1);
     assert.deepEqual(
       result.get("target.md")?.map((source) => source.address),
       ["4/7", "18/2a", "44/1c"],
@@ -51,8 +55,8 @@ describe("filed backlink index", () => {
         { path: "ordinary.md", hasAddress: false, address: undefined },
         { path: "unfiled.md", hasAddress: true, address: "" },
         { path: "invalid.md", hasAddress: true, address: " broken" },
-        filed("duplicate-a.md", "18/2a"),
         filed("duplicate-b.md", "18/2a"),
+        filed("duplicate-a.md", "18/2a"),
         filed("duplicate-target-a.md", "44/1c"),
         filed("duplicate-target-b.md", "44/1c"),
         { path: "unfiled-target.md", hasAddress: true, address: "" },
@@ -68,8 +72,8 @@ describe("filed backlink index", () => {
         "ordinary.md": { "target.md": 1 },
         "unfiled.md": { "target.md": 1 },
         "invalid.md": { "target.md": 1 },
-        "duplicate-a.md": { "target.md": 1 },
         "duplicate-b.md": { "target.md": 1 },
+        "duplicate-a.md": { "target.md": 1 },
       },
     );
 

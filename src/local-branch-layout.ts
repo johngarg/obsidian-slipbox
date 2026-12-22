@@ -107,9 +107,9 @@ export function layoutLocalBranchModel(
       })),
     });
   });
-  const rightmostItemX = Math.max(
+  const rightmostItemX = strands.reduce(
+    (right, row) => Math.max(right, row.items.at(-1)?.x ?? 0),
     0,
-    ...strands.flatMap((strand) => strand.items.map((item) => item.x)),
   );
   const contentWidth = Math.max(
     baseContentWidth,
@@ -185,77 +185,56 @@ function projectStrand(
   requiredPaths: ReadonlySet<string>,
   expandedGapIds: ReadonlySet<string>,
 ): readonly UnpositionedItem[] {
-  if (strand.nodes.length <= budget) {
-    return strand.nodes.map((node, index) => layoutNode(strand, node, index));
+  const { nodes } = strand;
+  const result: UnpositionedItem[] = [];
+  function appendNode(index: number): void {
+    const node = nodes.at(index);
+    if (node !== undefined) result.push(layoutNode(strand, node, index));
+  }
+  if (nodes.length <= budget) {
+    for (let index = 0; index < nodes.length; index++) appendNode(index);
+    return result;
   }
 
-  const required = new Set<number>();
-  const selectedIndex = Math.max(
-    0,
-    strand.nodes.findIndex((node) => node.path === strand.selectedPath),
-  );
-  required.add(selectedIndex);
-  strand.nodes.forEach((node, index) => {
-    if (requiredPaths.has(node.path)) {
-      required.add(index);
-    }
-  });
-  if (strand.knownBeginning) {
-    required.add(0);
+  const selectedIndex = Math.max(0, nodes.indexOfPath(strand.selectedPath));
+  const visible = new Set([selectedIndex]);
+  for (const path of requiredPaths) {
+    const index = nodes.indexOfPath(path);
+    if (index >= 0) visible.add(index);
   }
-  if (strand.knownEnd) {
-    required.add(strand.nodes.length - 1);
-  }
+  if (strand.knownBeginning) visible.add(0);
+  if (strand.knownEnd) visible.add(nodes.length - 1);
 
-  const visible = new Set(required);
   for (let distance = 1; visible.size < budget; distance += 1) {
     const left = selectedIndex - distance;
     const right = selectedIndex + distance;
-    if (left >= 0) {
-      visible.add(left);
-    }
-    if (visible.size < budget && right < strand.nodes.length) {
-      visible.add(right);
-    }
-    if (left < 0 && right >= strand.nodes.length) {
-      break;
-    }
+    if (left >= 0) visible.add(left);
+    if (visible.size < budget && right < nodes.length) visible.add(right);
   }
 
-  const result: UnpositionedItem[] = [];
-  let index = 0;
-  while (index < strand.nodes.length) {
-    if (visible.has(index)) {
-      const node = strand.nodes[index];
-      if (node !== undefined) {
-        result.push(layoutNode(strand, node, index));
-      }
-      index += 1;
-      continue;
-    }
-    const start = index;
-    while (index < strand.nodes.length && !visible.has(index)) {
-      index += 1;
-    }
-    const end = index;
+  // Jump from one visible position to the next without walking the omitted run.
+  function appendGap(start: number, end: number): void {
+    if (start >= end) return;
     const id = `${strand.id}:gap:${start}:${end}`;
     if (end - start === 1 || expandedGapIds.has(id)) {
-      for (let omittedIndex = start; omittedIndex < end; omittedIndex += 1) {
-        const node = strand.nodes[omittedIndex];
-        if (node !== undefined) {
-          result.push(layoutNode(strand, node, omittedIndex));
-        }
-      }
+      for (let index = start; index < end; index++) appendNode(index);
     } else {
       result.push({
         kind: "gap",
         id,
         count: end - start,
         leading: start === 0,
-        trailing: end === strand.nodes.length,
+        trailing: end === nodes.length,
       });
     }
   }
+  let start = 0;
+  for (const index of [...visible].sort((a, b) => a - b)) {
+    appendGap(start, index);
+    appendNode(index);
+    start = index + 1;
+  }
+  appendGap(start, nodes.length);
   return result;
 }
 

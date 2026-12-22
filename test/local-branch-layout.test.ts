@@ -1,3 +1,4 @@
+import { fixtureNodes } from "./helpers/local-branch-model.js";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
@@ -29,7 +30,7 @@ const model: LocalBranchModel = {
   strands: [{
     id: "current",
     role: "current",
-    nodes: Array.from({ length: 12 }, (_, index) => node(index)),
+    nodes: fixtureNodes(Array.from({ length: 12 }, (_, index) => node(index))),
     selectedPath: "5.md",
     knownBeginning: true,
     knownEnd: true,
@@ -70,13 +71,13 @@ describe("local branch layout", () => {
       strands: [
         {
           ...model.strands[0]!,
-          nodes: currentNodes,
+          nodes: fixtureNodes(currentNodes),
           selectedPath: source.path,
         },
         {
           id: "departure:explicit:2:20",
           role: "departure",
-          nodes: [target],
+          nodes: fixtureNodes([target]),
           selectedPath: target.path,
           knownBeginning: true,
           knownEnd: true,
@@ -127,7 +128,7 @@ describe("local branch layout", () => {
         {
           id: "higher:inferred:2",
           role: "higher",
-          nodes: higherNodes,
+          nodes: fixtureNodes(higherNodes),
           selectedPath: source.path,
           knownBeginning: true,
           knownEnd: true,
@@ -140,7 +141,7 @@ describe("local branch layout", () => {
         {
           id: "current",
           role: "current",
-          nodes: currentNodes,
+          nodes: fixtureNodes(currentNodes),
           selectedPath: active.path,
           knownBeginning: true,
           knownEnd: true,
@@ -198,7 +199,7 @@ describe("local branch layout", () => {
         {
           id: "higher",
           role: "higher",
-          nodes: higherNodes,
+          nodes: fixtureNodes(higherNodes),
           selectedPath: "0.md",
           knownBeginning: false,
           knownEnd: false,
@@ -211,7 +212,7 @@ describe("local branch layout", () => {
         {
           id: "current",
           role: "current",
-          nodes: [source],
+          nodes: fixtureNodes([source]),
           selectedPath: source.path,
           knownBeginning: true,
           knownEnd: true,
@@ -237,7 +238,7 @@ describe("local branch layout", () => {
       activeAddress: "2",
       strands: [{
         ...model.strands[0]!,
-        nodes,
+        nodes: fixtureNodes(nodes),
         selectedPath: "2.md",
       }],
     }, { strandExtent: 240 });

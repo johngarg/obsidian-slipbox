@@ -1,3 +1,4 @@
+import { fixtureNodes } from "./helpers/local-branch-model.js";
 import { Window } from "happy-dom";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -43,7 +44,7 @@ const MODEL: LocalBranchModel = {
   strands: [{
     id: "current",
     role: "current",
-    nodes: [branchNode("a.md", "1a", 1), branchNode("b.md", "1b")],
+    nodes: fixtureNodes([branchNode("a.md", "1a", 1), branchNode("b.md", "1b")]),
     selectedPath: "b.md",
     knownBeginning: true,
     knownEnd: true,
@@ -324,7 +325,7 @@ describe("local Branch View controller", () => {
         {
           id: "departure:explicit:b.md:c.md",
           role: "departure",
-          nodes: [target],
+          nodes: fixtureNodes([target]),
           selectedPath: target.path,
           knownBeginning: true,
           knownEnd: true,
@@ -359,7 +360,7 @@ describe("local Branch View controller", () => {
           {
             id: `higher:${kind}:parent.md`,
             role: "higher",
-            nodes: [parent],
+            nodes: fixtureNodes([parent]),
             selectedPath: parent.path,
             knownBeginning: true,
             knownEnd: true,
@@ -372,7 +373,7 @@ describe("local Branch View controller", () => {
           {
             id: "current",
             role: "current",
-            nodes: [current],
+            nodes: fixtureNodes([current]),
             selectedPath: current.path,
             knownBeginning: true,
             knownEnd: true,
@@ -409,7 +410,7 @@ describe("local Branch View controller", () => {
         {
           id: "higher",
           role: "higher",
-          nodes: [target],
+          nodes: fixtureNodes([target]),
           selectedPath: target.path,
           knownBeginning: false,
           knownEnd: false,
@@ -417,7 +418,7 @@ describe("local Branch View controller", () => {
         {
           id: "current",
           role: "current",
-          nodes: [source],
+          nodes: fixtureNodes([source]),
           selectedPath: source.path,
           knownBeginning: true,
           knownEnd: true,
@@ -470,7 +471,7 @@ describe("local Branch View controller", () => {
       strands: [{
         id: "higher",
         role: "higher",
-        nodes: [branchNode("higher.md", "1", 1)],
+        nodes: fixtureNodes([branchNode("higher.md", "1", 1)]),
         selectedPath: "higher.md",
         knownBeginning: true,
         knownEnd: true,
@@ -531,7 +532,7 @@ describe("local Branch View controller", () => {
       activeAddress: address,
       strands: [{
         ...MODEL.strands[0]!,
-        nodes: [branchNode(path, address)],
+        nodes: fixtureNodes([branchNode(path, address)]),
         selectedPath: path,
       }],
     });
@@ -557,7 +558,7 @@ describe("local Branch View controller", () => {
       activeAddress: address,
       strands: [{
         ...MODEL.strands[0]!,
-        nodes: [branchNode(path, address)],
+        nodes: fixtureNodes([branchNode(path, address)]),
         selectedPath: path,
       }],
     });
@@ -583,7 +584,7 @@ describe("local Branch View controller", () => {
       activeAddress: "5",
       strands: [{
         ...MODEL.strands[0]!,
-        nodes,
+        nodes: fixtureNodes(nodes),
         selectedPath: "5.md",
       }],
     }, 240, 360);
@@ -644,7 +645,7 @@ describe("local Branch View controller", () => {
       ...MODEL,
       strands: [{
         ...MODEL.strands[0]!,
-        nodes: [{ ...owner, departures: [first, second] }, branchNode("b.md", "1b")],
+        nodes: fixtureNodes([{ ...owner, departures: [first, second] }, branchNode("b.md", "1b")]),
       }],
     });
     const stub = subject.space.querySelector<SVGElement>(

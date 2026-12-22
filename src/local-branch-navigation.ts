@@ -3,7 +3,8 @@ import type {
   LocalBranchCard,
   LocalBranchDeparture,
   LocalBranchModel,
-  LocalBranchModelInput,
+  LocalBranchProjectionInput,
+  LocalBranchSequence,
   LocalBranchMovement,
   LocalBranchNavigationGroup,
   LocalBranchTarget,
@@ -12,15 +13,14 @@ import type {
 export interface LocalBranchExplicitContext {
   readonly branch: ExplicitBranch;
   readonly targetPath: string;
-  readonly targetAddress: string;
 }
 
 export interface LocalBranchNavigationInput {
-  readonly modelInput: LocalBranchModelInput;
+  readonly modelInput: LocalBranchProjectionInput;
   readonly cardsByPath: ReadonlyMap<string, LocalBranchCard>;
   readonly cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>;
   readonly active: LocalBranchCard;
-  readonly currentAddresses: readonly string[];
+  readonly currentCards: LocalBranchSequence<LocalBranchCard>;
   readonly explicitContext: LocalBranchExplicitContext | null;
   readonly inferredDepartures: readonly LocalBranchDeparture[];
 }
@@ -35,14 +35,11 @@ export function buildLocalBranchNavigation(
     cardsByPath,
     cardsByAddress,
     active,
-    currentAddresses,
+    currentCards,
     explicitContext,
     inferredDepartures,
   } = input;
-  const currentCards = currentAddresses.flatMap((address) =>
-    cardsByAddress.get(address) ?? []
-  );
-  const currentIndex = currentCards.findIndex((card) => card.path === active.path);
+  const currentIndex = currentCards.indexOfPath(active.path);
   const root = modelInput.inferred.nodesByAddress.get(active.address)
     ?.parentAddress === null;
   const groupForCard = (
@@ -114,18 +111,18 @@ export function buildLocalBranchNavigation(
     ? EMPTY_GROUPS
     : groupForCard(
       "beginning",
-      currentCards[0],
+      currentCards.at(0),
       "Move to strand beginning",
     );
 
   const backward = groupForCard(
     "backward",
-    currentIndex > 0 ? currentCards[currentIndex - 1] : undefined,
+    currentIndex > 0 ? currentCards.at(currentIndex - 1) : undefined,
     "Move backward on strand",
   );
   const forward = groupForCard(
     "forward",
-    currentIndex >= 0 ? currentCards[currentIndex + 1] : undefined,
+    currentIndex >= 0 ? currentCards.at(currentIndex + 1) : undefined,
     "Move forward on strand",
   );
   const collapse = (groups: readonly LocalBranchNavigationGroup[]) =>
@@ -144,6 +141,9 @@ function collapseDuplicateAddressTargets(
   groups: readonly LocalBranchNavigationGroup[],
   cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
 ): readonly LocalBranchNavigationGroup[] {
+  if (groups.length === 0 || (groups.length === 1 && groups[0]?.targets.length === 1)) {
+    return groups;
+  }
   const candidatesByAddress = new Map<string, LocalBranchTarget[]>();
   for (const target of groups.flatMap((group) => group.targets)) {
     const candidates = candidatesByAddress.get(target.address) ?? [];

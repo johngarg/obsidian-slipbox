@@ -4,15 +4,15 @@ import {
   type LocalBranchExplicitContext,
 } from "./local-branch-navigation.js";
 import {
-  buildLocalBranchStrandFamilyIndex,
-  type LocalBranchAddressStrand,
-  type LocalBranchStrandFamilyIndex,
-} from "./local-branch-strands.js";
+  explicitDepartureId,
+  inferredDepartureId,
+  LocalBranchCards,
+  type BranchCardRange,
+} from "./local-branch-cards.js";
 import type {
   LocalBranchCard,
   LocalBranchDeparture,
   LocalBranchModel,
-  LocalBranchModelInput,
   LocalBranchNode,
   LocalBranchProjectionInput,
   LocalBranchRelationship,
@@ -35,60 +35,28 @@ export type {
   LocalBranchTarget
 } from "./local-branch-types.js";
 
-interface PreparedLocalBranchModelInput extends LocalBranchModelInput {
-  readonly strandFamilies: LocalBranchStrandFamilyIndex;
-}
-
 /** Reuses structural lookups and the most recent unexpanded local model. */
 export class LocalBranchProjector {
-  private readonly cardsByPath: ReadonlyMap<string, LocalBranchCard>;
-  private readonly cardsByAddress: ReadonlyMap<
-    string,
-    readonly LocalBranchCard[]
-  >;
-  private readonly strandFamilies: LocalBranchStrandFamilyIndex;
+  private readonly cards: LocalBranchCards;
   private cachedBasePath: string | null = null;
   private cachedBaseModel: LocalBranchModel | null = null;
 
-  constructor(private readonly input: LocalBranchProjectionInput) {
-    this.cardsByPath = new Map(
-      input.cards.map((card) => [card.path, card]),
-    );
-    this.cardsByAddress = groupCardsByAddress(input.cards);
-    this.strandFamilies = buildLocalBranchStrandFamilyIndex(input.inferred);
+  constructor(input: LocalBranchProjectionInput) {
+    this.cards = new LocalBranchCards(input);
   }
 
   modelForPath(
     activePath: string,
     expandedDepartureId: string | null = null,
   ): LocalBranchModel | null {
-    const base = this.baseModelForPath(activePath);
-    if (base === null || expandedDepartureId === null) {
-      return base;
+    if (activePath !== this.cachedBasePath) {
+      this.cachedBasePath = activePath;
+      this.cachedBaseModel = buildBaseModel(this.cards, activePath);
     }
-    return expandDeparture(
-      this.input,
-      this.cardsByPath,
-      this.cardsByAddress,
-      this.strandFamilies,
-      base,
-      expandedDepartureId,
-    );
-  }
-
-  private baseModelForPath(activePath: string): LocalBranchModel | null {
-    if (activePath === this.cachedBasePath) {
-      return this.cachedBaseModel;
-    }
-    this.cachedBasePath = activePath;
-    this.cachedBaseModel = buildBaseModel(
-      this.input,
-      this.cardsByPath,
-      this.cardsByAddress,
-      this.strandFamilies,
-      activePath,
-    );
-    return this.cachedBaseModel;
+    const base = this.cachedBaseModel;
+    return base === null || expandedDepartureId === null
+      ? base
+      : expandDeparture(this.cards, base, expandedDepartureId);
   }
 }
 
@@ -123,325 +91,157 @@ export class LocalBranchProjectorCache {
 }
 
 function buildBaseModel(
-  input: LocalBranchProjectionInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  strandFamilies: LocalBranchStrandFamilyIndex,
+  cards: LocalBranchCards,
   activePath: string,
 ): LocalBranchModel | null {
-  const active = cardsByPath.get(activePath);
-  if (active === undefined) {
-    return null;
-  }
+  const active = cards.byPath.get(activePath);
+  if (active === undefined) return null;
 
-  const inferredNode = input.inferred.nodesByAddress.get(active.address);
-  const siblingAddresses = addressesForStrand(strandFamilies, active.address);
-  const activeAddressIndex = Math.max(0, siblingAddresses.indexOf(active.address));
-  const modelInput: PreparedLocalBranchModelInput = {
-    ...input,
-    activePath,
-    strandFamilies,
-  };
-  const explicitContext = findExplicitContext(
-    modelInput,
-    cardsByPath,
-    cardsByAddress,
-    siblingAddresses,
-    activeAddressIndex,
-  );
-  const explicitInterval = explicitContext === null
-    ? null
-    : explicitContextInterval(modelInput, cardsByPath, explicitContext);
-  const contextStartIndex = explicitContext === null
-    ? 0
-    : Math.max(0, siblingAddresses.indexOf(explicitContext.targetAddress));
-  const currentAddresses = explicitContext === null
-    ? siblingAddresses
-    : explicitInterval?.addresses ?? siblingAddresses.slice(contextStartIndex);
-  const rootContext = inferredNode?.parentAddress === null;
+  const { siblings, context } = cards.forCard(active);
+  const interval = context === null ? null : explicitContextInterval(cards, context);
+  const root = cards.input.inferred.nodesByAddress.get(active.address)?.parentAddress === null;
+  const currentCards = interval?.cards ?? siblings;
   const current = strand(
+    cards,
     "current",
     "current",
-    currentAddresses,
+    currentCards,
     activePath,
-    cardsByAddress,
-    cardsByPath,
-    modelInput,
-    explicitContext !== null || !rootContext,
-    explicitInterval?.knownEnd ?? !rootContext,
+    context !== null || !root,
+    interval?.knownEnd ?? !root,
   );
-
-  const higher = buildHigherStrand(
-    modelInput,
-    cardsByPath,
-    cardsByAddress,
-    active,
-    explicitContext,
-  );
-  const baseStrands = [
-    ...(higher === null ? [] : [higher]),
-    current,
-  ];
+  const higher = buildHigherStrand(cards, active, context, currentCards);
+  const baseStrands = higher === null ? [current] : [higher, current];
+  const definitions = departureDefinitions(cards, active);
   const departures = projectDepartures(
-    modelInput,
-    cardsByPath,
-    cardsByAddress,
-    active,
-    current.id,
-    baseStrands,
+    cards, active, current.id, baseStrands, definitions,
   );
-  const inferredDepartures = departureDefinitions(
-    modelInput,
-    cardsByPath,
-    cardsByAddress,
-    active,
-  ).filter((departure) => departure.kind === "inferred");
-  const strands = [
-    ...baseStrands,
-    ...departures.strands,
-  ];
-
   return {
-    activePath: active.path,
+    activePath,
     activeAddress: active.address,
-    strands,
+    strands: [...baseStrands, ...departures.strands],
     relationships: departures.relationships,
     expandedDepartureId: null,
     navigation: buildLocalBranchNavigation({
-      modelInput,
-      cardsByPath,
-      cardsByAddress,
+      modelInput: cards.input,
+      cardsByPath: cards.byPath,
+      cardsByAddress: cards.byAddress,
       active,
-      currentAddresses,
-      explicitContext,
-      inferredDepartures: inferredDepartures.map(departureForDefinition),
+      currentCards,
+      explicitContext: context,
+      inferredDepartures: definitions
+        .filter((departure) => departure.kind === "inferred")
+        .map(departureForDefinition),
     }),
   };
 }
 
 function expandDeparture(
-  input: LocalBranchProjectionInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  strandFamilies: LocalBranchStrandFamilyIndex,
+  cards: LocalBranchCards,
   base: LocalBranchModel,
   departureId: string,
 ): LocalBranchModel {
-  const visibleDepartureIds = new Set(
-    [
-      ...base.strands
-        .filter((strand) => strand.role === "departure")
-        .map((strand) => strand.id),
-      ...base.relationships.map((relationship) => relationship.id),
-    ],
+  const owner = cards.departureOwners.get(departureId);
+  if (
+    owner === undefined || owner.path === base.activePath ||
+    base.strands.some((row) => row.id === departureId) ||
+    base.relationships.some((edge) => edge.id === departureId)
+  ) return base;
+  const source = containingStrand(base.strands, owner.path);
+  if (source === undefined) return base;
+  const departure = departureDefinitions(cards, owner)
+    .find((definition) => definition.id === departureId);
+  if (departure === undefined) return base;
+
+  const expanded = projectDepartures(
+    cards, owner, source.id, base.strands, [departure], false,
   );
-  if (visibleDepartureIds.has(departureId)) {
-    return base;
-  }
-  const modelInput: PreparedLocalBranchModelInput = {
-    ...input,
-    activePath: base.activePath,
-    strandFamilies,
+  return {
+    ...base,
+    strands: [...base.strands, ...expanded.strands],
+    relationships: [...base.relationships, ...expanded.relationships],
+    expandedDepartureId: departureId,
   };
-  for (const row of base.strands) {
-    for (const node of row.nodes) {
-      if (node.path === base.activePath) {
-        continue;
-      }
-      const expandable = node.departures.some((departure) =>
-        departure.id === departureId && !visibleDepartureIds.has(departure.id)
-      );
-      if (!expandable) {
-        continue;
-      }
-      const owner = cardsByPath.get(node.path);
-      if (owner === undefined) {
-        return base;
-      }
-      const expanded = projectDepartures(
-        modelInput,
-        cardsByPath,
-        cardsByAddress,
-        owner,
-        row.id,
-        base.strands,
-        false,
-        departureId,
-      );
-      const expandedStrand = expanded.strands[0];
-      const expandedRelationship = expanded.relationships[0];
-      if (expandedStrand === undefined && expandedRelationship === undefined) {
-        return base;
-      }
-      return {
-        ...base,
-        strands: expandedStrand === undefined
-          ? base.strands
-          : [...base.strands, expandedStrand],
-        relationships: expandedRelationship === undefined
-          ? base.relationships
-          : [...base.relationships, expandedRelationship],
-        expandedDepartureId: departureId,
-      };
-    }
-  }
-  return base;
 }
 
 function buildHigherStrand(
-  input: PreparedLocalBranchModelInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
+  cards: LocalBranchCards,
   active: LocalBranchCard,
-  explicitContext: LocalBranchExplicitContext | null,
+  context: LocalBranchExplicitContext | null,
+  current: BranchCardRange,
 ): LocalBranchStrand | null {
-  if (explicitContext !== null) {
-    const source = cardsByPath.get(explicitContext.branch.sourcePath);
-    if (source === undefined) {
-      return null;
-    }
-    const sourceNode = input.inferred.nodesByAddress.get(source.address);
-    const addresses = sourceNode === undefined
-      ? [source.address]
-      : addressesForStrand(input.strandFamilies, source.address);
-    const root = sourceNode?.parentAddress === null;
-    return {
-      ...strand(
-        `higher:explicit:${source.path}`,
-        "higher",
-        addresses,
-        source.path,
-        cardsByAddress,
-        cardsByPath,
-        input,
-        !root,
-        !root,
-      ),
-      connection: {
-        fromPath: source.path,
-        toPath: explicitContext.targetPath,
-        kind: "explicit",
-        label: explicitContext.branch.label,
-      },
-    };
-  }
+  const inferred = cards.input.inferred.nodesByAddress;
+  const parentAddress = inferred.get(active.address)?.parentAddress;
+  const source = context !== null
+    ? cards.byPath.get(context.branch.sourcePath)
+    : parentAddress == null ? undefined : cards.byAddress.get(parentAddress)?.[0];
+  if (source === undefined) return null;
 
-  const activeNode = input.inferred.nodesByAddress.get(active.address);
-  const parentAddress = activeNode?.parentAddress;
-  if (parentAddress === null || parentAddress === undefined) {
-    return null;
-  }
-  const selected = cardsByAddress.get(parentAddress)?.[0];
-  if (selected === undefined) {
-    return null;
-  }
-  const parentNode = input.inferred.nodesByAddress.get(parentAddress);
-  const root = parentNode?.parentAddress === null;
-  const currentAddresses = addressesForStrand(
-    input.strandFamilies,
-    active.address,
-  );
-  const currentBeginning = cardsByAddress.get(
-    currentAddresses[0] ?? active.address,
-  )?.[0] ?? active;
-  const result = strand(
-    `higher:inferred:${parentAddress}`,
-    "higher",
-    addressesForStrand(input.strandFamilies, parentAddress),
-    selected.path,
-    cardsByAddress,
-    cardsByPath,
-    input,
-    !root,
-    !root,
-  );
+  const root = inferred.get(source.address)?.parentAddress === null;
   return {
-    ...result,
-    connection: {
-      fromPath: selected.path,
-      toPath: currentBeginning.path,
-      kind: "inferred",
-    },
+    ...strand(
+      cards,
+      context === null ? `higher:inferred:${source.address}` : `higher:explicit:${source.path}`,
+      "higher",
+      cards.family(source.address),
+      source.path,
+      !root,
+      !root,
+    ),
+    connection: context === null
+      ? { fromPath: source.path, toPath: current.at(0)?.path ?? active.path, kind: "inferred" }
+      : { fromPath: source.path, toPath: context.targetPath, kind: "explicit", label: context.branch.label },
   };
 }
 
-interface ProjectedDepartures {
-  readonly strands: readonly LocalBranchStrand[];
-  readonly relationships: readonly LocalBranchRelationship[];
+function containingStrand(strands: readonly LocalBranchStrand[], path: string) {
+  return strands.find((row) => row.nodes.indexOfPath(path) >= 0);
 }
 
 function projectDepartures(
-  input: PreparedLocalBranchModelInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
+  cards: LocalBranchCards,
   active: LocalBranchCard,
   sourceStrandId: string,
   visibleStrands: readonly LocalBranchStrand[],
+  definitions: readonly DepartureDefinition[],
   includeDepartures = true,
-  departureId?: string,
-): ProjectedDepartures {
+) {
   const strands: LocalBranchStrand[] = [];
   const relationships: LocalBranchRelationship[] = [];
-  const strandIdByPath = new Map<string, string>();
-  for (const visible of visibleStrands) {
-    for (const node of visible.nodes) {
-      if (!strandIdByPath.has(node.path)) {
-        strandIdByPath.set(node.path, visible.id);
-      }
-    }
-  }
-
-  const definitions = departureDefinitions(
-    input,
-    cardsByPath,
-    cardsByAddress,
-    active,
-  ).filter((departure) =>
-    departureId === undefined || departure.id === departureId
-  );
+  // Sibling departures partition a family. Only duplicate starts can share a row.
+  const rowByStart = new Map<string, string>();
   for (const departure of definitions) {
-    const targetStrandId = strandIdByPath.get(departure.target.path);
-    if (targetStrandId !== undefined) {
+    const target = departure.target.path;
+    const existing = containingStrand(visibleStrands, target)?.id ??
+      rowByStart.get(departure.target.address);
+    const connection = {
+      fromPath: active.path,
+      toPath: target,
+      kind: departure.kind,
+      ...(departure.edgeLabel === undefined ? {} : { label: departure.edgeLabel }),
+    };
+    if (existing !== undefined) {
       relationships.push({
         id: departure.id,
         fromStrandId: sourceStrandId,
-        toStrandId: targetStrandId,
-        fromPath: active.path,
-        toPath: departure.target.path,
-        kind: departure.kind,
-        ...(departure.edgeLabel === undefined
-          ? {}
-          : { label: departure.edgeLabel }),
+        toStrandId: existing,
+        ...connection,
       });
-      continue;
-    }
-    const projected = {
-      ...strand(
-        departure.id,
-        "departure",
-        departure.addresses,
-        departure.target.path,
-        cardsByAddress,
-        cardsByPath,
-        input,
-        true,
-        departure.knownEnd,
-        includeDepartures,
-      ),
-      connection: {
-        fromPath: active.path,
-        toPath: departure.target.path,
-        kind: departure.kind,
-        ...(departure.edgeLabel === undefined
-          ? {}
-          : { label: departure.edgeLabel }),
-      },
-    };
-    strands.push(projected);
-    for (const node of projected.nodes) {
-      if (!strandIdByPath.has(node.path)) {
-        strandIdByPath.set(node.path, projected.id);
-      }
+    } else {
+      rowByStart.set(departure.target.address, departure.id);
+      strands.push({
+        ...strand(
+          cards,
+          departure.id,
+          "departure",
+          departure.cards,
+          target,
+          true,
+          departure.knownEnd,
+          includeDepartures,
+        ),
+        connection,
+      });
     }
   }
   return { strands, relationships };
@@ -453,208 +253,117 @@ interface DepartureDefinition {
   readonly description: string;
   readonly edgeLabel?: string;
   readonly target: LocalBranchCard;
-  readonly addresses: readonly string[];
+  readonly cards: BranchCardRange;
   readonly knownEnd: boolean;
 }
 
 interface ExplicitDepartureStart {
   readonly branch: ExplicitBranch;
   readonly target: LocalBranchCard;
-  readonly siblings: readonly string[];
+  readonly siblings: BranchCardRange;
   readonly index: number;
-  readonly axis: string | null;
   readonly hasKnownEnd: boolean;
 }
 
 function departureDefinitions(
-  input: PreparedLocalBranchModelInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
+  cards: LocalBranchCards,
   source: LocalBranchCard,
 ): readonly DepartureDefinition[] {
-  const explicitStarts = explicitDepartureStarts(input, cardsByPath, source);
-  const inferred = inferredDepartureDefinitions(
-    input,
-    cardsByAddress,
-    source,
-    explicitStarts,
-  );
-  const explicit = explicitStarts.map((start): DepartureDefinition => {
-    const interval = explicitStrandInterval(start, explicitStarts);
-    return {
-      id: `departure:explicit:${source.path}:${start.target.path}`,
-      kind: "explicit",
-      description: `Supplementary branch ${start.branch.label}`,
-      edgeLabel: start.branch.label,
-      target: start.target,
-      addresses: interval.addresses,
-      knownEnd: interval.knownEnd,
-    };
-  });
+  const starts = explicitDepartureStarts(cards, source.path);
+  const families = cards.families.childStrandsByParentAddress.get(source.address) ?? [];
+  const inferred: DepartureDefinition[] = [];
+  for (const family of families) {
+    const first = family.addresses[0];
+    if (first === undefined) continue;
+    const siblings = cards.family(first);
+    const end = starts.reduce((limit, start) =>
+      start.siblings === siblings ? Math.min(limit, start.index) : limit, siblings.length);
+    const target = siblings.at(0);
+    if (end === 0 || target === undefined) continue;
+    inferred.push({
+      id: inferredDepartureId(source.address, family.id),
+      kind: "inferred",
+      description: "Inserted branch",
+      target,
+      cards: siblings.slice(0, end),
+      knownEnd: true,
+    });
+  }
+  const explicit = starts.map((start): DepartureDefinition => ({
+    id: explicitDepartureId(source.path, start.target.path),
+    kind: "explicit",
+    description: `Supplementary branch ${start.branch.label}`,
+    edgeLabel: start.branch.label,
+    target: start.target,
+    ...explicitStrandInterval(start, starts),
+  }));
   return [...inferred, ...explicit];
 }
 
-function inferredDepartureDefinitions(
-  input: PreparedLocalBranchModelInput,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  source: LocalBranchCard,
-  explicitStarts: readonly ExplicitDepartureStart[],
-): readonly DepartureDefinition[] {
-  const families = input.strandFamilies.childStrandsByParentAddress
-    .get(source.address) ?? [];
-  return families.flatMap((family) => {
-    const addresses = inferredPrefixForFamily(family, explicitStarts);
-    const firstAddress = addresses[0];
-    const target = firstAddress === undefined
-      ? undefined
-      : cardsByAddress.get(firstAddress)?.[0];
-    return target === undefined ? [] : [{
-      id: `departure:inferred:${source.address}:${family.id}`,
-      kind: "inferred" as const,
-      description: "Inserted branch",
-      target,
-      addresses,
-      knownEnd: true,
-    }];
-  });
-}
-
-function inferredPrefixForFamily(
-  family: LocalBranchAddressStrand,
-  explicitStarts: readonly ExplicitDepartureStart[],
-): readonly string[] {
-  const firstExplicitIndex = explicitStarts.reduce(
-    (first, start) => start.axis === family.id
-      ? Math.min(first, start.index)
-      : first,
-    family.addresses.length,
-  );
-  return family.addresses.slice(0, firstExplicitIndex);
-}
-
 function explicitDepartureStarts(
-  input: PreparedLocalBranchModelInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  source: LocalBranchCard,
+  cards: LocalBranchCards,
+  sourcePath: string,
 ): readonly ExplicitDepartureStart[] {
-  return (input.explicit.outgoingBySourcePath.get(source.path) ?? [])
+  return (cards.input.explicit.outgoingBySourcePath.get(sourcePath) ?? [])
     .flatMap((branch) => {
-      const target = cardsByPath.get(branch.targetPath);
-      if (target === undefined) {
-        return [];
-      }
-      const targetNode = input.inferred.nodesByAddress.get(target.address);
-      const family = input.strandFamilies.strandsByAddress.get(target.address);
-      const siblings = family?.addresses ?? [target.address];
+      const target = cards.byPath.get(branch.targetPath);
+      if (target === undefined) return [];
+      const targetNode = cards.input.inferred.nodesByAddress.get(target.address);
+      const siblings = cards.family(target.address);
+      // A boundary always includes every exact-address peer in Deck order.
+      const firstPeer = cards.byAddress.get(target.address)?.[0] ?? target;
       return [{
         branch,
         target,
         siblings,
-        index: Math.max(0, siblings.indexOf(target.address)),
-        axis: family?.id ?? null,
+        index: siblings.indexOfPath(firstPeer.path),
         hasKnownEnd: targetNode !== undefined && targetNode.parentAddress !== null,
       }];
     });
 }
 
-function explicitDepartureEnd(
-  current: ExplicitDepartureStart,
-  starts: readonly ExplicitDepartureStart[],
-): number {
-  if (current.axis === null) {
-    return current.siblings.length;
-  }
-  return starts.reduce(
-    (end, candidate) =>
-      candidate.axis === current.axis && candidate.index > current.index
-        ? Math.min(end, candidate.index)
-        : end,
-    current.siblings.length,
-  );
-}
-
 function explicitContextInterval(
-  input: PreparedLocalBranchModelInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
+  cards: LocalBranchCards,
   context: LocalBranchExplicitContext,
-): ExplicitStrandInterval | null {
-  const source = cardsByPath.get(context.branch.sourcePath);
-  if (source !== undefined) {
-    const starts = explicitDepartureStarts(
-      { ...input, activePath: context.targetPath },
-      cardsByPath,
-      source,
-    );
-    const start = starts.find((candidate) =>
-      candidate.branch.sourcePath === context.branch.sourcePath &&
-      candidate.branch.targetPath === context.targetPath &&
-      candidate.branch.sourceOrder === context.branch.sourceOrder
-    );
-    if (start !== undefined) {
-      return explicitStrandInterval(start, starts);
-    }
-  }
-  return null;
-}
+) {
+  const starts = explicitDepartureStarts(cards, context.branch.sourcePath);
+  const start = starts.find((candidate) =>
+    candidate.target.path === context.targetPath &&
+    candidate.branch.sourceOrder === context.branch.sourceOrder
+  );
+  if (start !== undefined) return explicitStrandInterval(start, starts);
 
-interface ExplicitStrandInterval {
-  readonly addresses: readonly string[];
-  readonly knownEnd: boolean;
+  // A stale parent without a matching outgoing assertion can still bound the start.
+  const target = cards.byPath.get(context.targetPath);
+  if (target === undefined) return null;
+  const siblings = cards.family(target.address);
+  const firstPeer = cards.byAddress.get(target.address)?.[0] ?? target;
+  return { cards: siblings.slice(siblings.indexOfPath(firstPeer.path)), knownEnd: undefined };
 }
 
 function explicitStrandInterval(
   start: ExplicitDepartureStart,
   starts: readonly ExplicitDepartureStart[],
-): ExplicitStrandInterval {
-  const end = explicitDepartureEnd(start, starts);
+) {
+  const end = starts.reduce(
+    (limit, candidate) =>
+      candidate.siblings === start.siblings && candidate.index > start.index
+        ? Math.min(limit, candidate.index)
+        : limit,
+    start.siblings.length,
+  );
   return {
-    addresses: start.siblings.slice(start.index, end),
+    cards: start.siblings.slice(start.index, end),
     knownEnd: end < start.siblings.length || start.hasKnownEnd,
   };
 }
 
-function findExplicitContext(
-  input: PreparedLocalBranchModelInput,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  siblingAddresses: readonly string[],
-  activeAddressIndex: number,
-): LocalBranchExplicitContext | null {
-  const direct = input.explicit.parentByTargetPath.get(input.activePath);
-  if (direct !== undefined) {
-    return {
-      branch: direct,
-      targetPath: input.activePath,
-      targetAddress: cardsByPath.get(input.activePath)?.address ?? "",
-    };
-  }
-
-  // Exact duplicates share one structural position. After preferring a branch
-  // that targets the active path directly, inherit from the first targeted
-  // peer at the same address before looking at earlier strand positions.
-  for (let index = activeAddressIndex; index >= 0; index -= 1) {
-    const address = siblingAddresses[index];
-    if (address === undefined) {
-      continue;
-    }
-    for (const card of cardsByAddress.get(address) ?? []) {
-      const branch = input.explicit.parentByTargetPath.get(card.path);
-      if (branch !== undefined) {
-        return { branch, targetPath: card.path, targetAddress: card.address };
-      }
-    }
-  }
-  return null;
-}
-
 function strand(
+  cards: LocalBranchCards,
   id: string,
   role: LocalBranchStrandRole,
-  addresses: readonly string[],
+  range: BranchCardRange,
   selectedPath: string,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  input: PreparedLocalBranchModelInput,
   knownBeginning: boolean,
   knownEnd: boolean,
   includeDepartures = true,
@@ -662,56 +371,30 @@ function strand(
   return {
     id,
     role,
-    nodes: addresses.flatMap((address) =>
-      localNodes(
-        cardsByAddress.get(address) ?? [],
-        cardsByAddress,
-        cardsByPath,
-        input,
-        includeDepartures,
-      )
-    ),
+    nodes: {
+      length: range.length,
+      indexOfPath: (path) => range.indexOfPath(path),
+      at(index): LocalBranchNode | undefined {
+        const card = range.at(index);
+        if (card === undefined) return undefined;
+        const peers = cards.byAddress.get(card.address) ?? [card];
+        const duplicateIndex = index - range.indexOfPath(peers[0]?.path ?? card.path);
+        return {
+          ...card,
+          duplicateIndex,
+          duplicateCount: peers.length,
+          departures: includeDepartures
+            ? departureDefinitions(cards, card)
+              .filter((departure) => departure.kind === "explicit" || duplicateIndex === 0)
+              .map(departureForDefinition)
+            : [],
+        };
+      },
+    },
     selectedPath,
     knownBeginning,
     knownEnd,
   };
-}
-
-function localNodes(
-  cards: readonly LocalBranchCard[],
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  input: PreparedLocalBranchModelInput,
-  includeDepartures: boolean,
-): readonly LocalBranchNode[] {
-  return cards.map((card, duplicateIndex) => ({
-    ...card,
-    duplicateIndex,
-    duplicateCount: cards.length,
-    departures: includeDepartures
-      ? departuresForCard(
-        card,
-        duplicateIndex,
-        cardsByAddress,
-        cardsByPath,
-        input,
-      )
-      : [],
-  }));
-}
-
-function departuresForCard(
-  card: LocalBranchCard,
-  duplicateIndex: number,
-  cardsByAddress: ReadonlyMap<string, readonly LocalBranchCard[]>,
-  cardsByPath: ReadonlyMap<string, LocalBranchCard>,
-  input: PreparedLocalBranchModelInput,
-): readonly LocalBranchDeparture[] {
-  return departureDefinitions(input, cardsByPath, cardsByAddress, card)
-    .filter((departure) =>
-      departure.kind === "explicit" || duplicateIndex === 0
-    )
-    .map(departureForDefinition);
 }
 
 function departureForDefinition(
@@ -735,26 +418,4 @@ function targetForCard(
     title: card.title,
     ...(alias === undefined ? {} : { alias }),
   };
-}
-
-function groupCardsByAddress(
-  cards: readonly LocalBranchCard[],
-): ReadonlyMap<string, readonly LocalBranchCard[]> {
-  const grouped = new Map<string, LocalBranchCard[]>();
-  for (const card of cards) {
-    const existing = grouped.get(card.address);
-    if (existing === undefined) {
-      grouped.set(card.address, [card]);
-    } else {
-      existing.push(card);
-    }
-  }
-  return grouped;
-}
-
-function addressesForStrand(
-  strandFamilies: LocalBranchStrandFamilyIndex,
-  address: string,
-): readonly string[] {
-  return strandFamilies.strandsByAddress.get(address)?.addresses ?? [address];
 }

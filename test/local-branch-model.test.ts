@@ -6,12 +6,15 @@ import type {
   ExplicitBranch,
   ExplicitBranchIndex,
 } from "../src/branch-links.js";
-import { buildInferredStructure } from "../src/inferred-structure.js";
+import { buildInferredStructure, EMPTY_INFERRED_STRUCTURE } from "../src/inferred-structure.js";
+import { layoutLocalBranchModel } from "../src/local-branch-layout.js";
 import {
   LocalBranchProjector,
   LocalBranchProjectorCache,
   localBranchTargets,
   type LocalBranchCard,
+  type LocalBranchModel,
+  type LocalBranchStrand,
 } from "../src/local-branch-model.js";
 
 const cards = (addresses: readonly string[]): LocalBranchCard[] =>
@@ -62,14 +65,105 @@ function model(
   });
 }
 
+function allNodes(row: LocalBranchStrand | undefined) {
+  assert.ok(row);
+  return Array.from({ length: row.nodes.length }, (_, i) => row.nodes.at(i)!);
+}
+
+function currentNodes(model: LocalBranchModel | null) {
+  return allNodes(model?.strands.find((row) => row.role === "current"));
+}
+
 describe("local branch model", () => {
+  test("projects only visible departures and expands just the requested gap", () => {
+    const allCards = cards(Array.from({ length: 2000 }, (_, i) => String(i)));
+    const inspected = new Set<string>();
+    class Departures extends Map<string, readonly ExplicitBranch[]> {
+      override get(path: string) {
+        inspected.add(path);
+        return super.get(path);
+      }
+    }
+    const projector = new LocalBranchProjector({
+      cards: allCards,
+      inferred: buildInferredStructure(allCards, "natural"),
+      explicit: { ...explicitIndex(), outgoingBySourcePath: new Departures() },
+    });
+    const active = allCards[1900]!;
+    const result = projector.modelForPath(active.path);
+    assert.ok(result);
+    assert.equal(localBranchTargets(result, "backward")[0]?.path, allCards[1899]?.path);
+    assert.equal(localBranchTargets(result, "forward")[0]?.path, allCards[1901]?.path);
+    assert.deepEqual([...inspected], [active.path]);
+    const options = { strandExtent: 750 };
+    const compact = layoutLocalBranchModel(result, options).strands[0]!;
+    const visiblePaths = compact.items.flatMap((item) => item.kind === "node" ? [item.node.path] : []);
+    assert.equal(visiblePaths.length, 12);
+    assert.deepEqual(inspected, new Set(visiblePaths));
+    const gap = compact.items.at(-1);
+    assert.ok(gap?.kind === "gap" && gap.trailing);
+    inspected.clear();
+    const expanded = layoutLocalBranchModel(result, {
+      ...options, expandedGapIds: new Set([gap.id]),
+    }).strands[0]!;
+    assert.equal(inspected.size, 12 + gap.count);
+    assert.equal(expanded.items[0]?.id, compact.items[0]?.id);
+    assert.equal(expanded.items.at(-1)?.kind, "node");
+  });
+
+  test("a long explicit interval keeps both duplicate paths and distant reconnections", () => {
+    const addresses = Array.from({ length: 400 }, (_, i) => `P/${i}`);
+    addresses.splice(31, 0, "P/31");
+    const allCards = cards(["P", ...addresses, "Q"]);
+    const first = allCards[32]!, exact = allCards[33]!, owner = allCards.at(-1)!;
+    const active = allCards[252]!, distant = allCards[242]!, end = allCards[352]!;
+    const projector = new LocalBranchProjector({
+      cards: allCards,
+      inferred: buildInferredStructure(allCards, "natural"),
+      explicit: explicitIndex([
+        { sourcePath: owner.path, targetPath: exact.path, sourceOrder: 0, label: "start" },
+        { sourcePath: owner.path, targetPath: end.path, sourceOrder: 1, label: "next" },
+        { sourcePath: distant.path, targetPath: exact.path, sourceOrder: 0, label: "return" },
+      ]),
+    });
+    const id = `departure:explicit:${distant.path}:${exact.path}`;
+    const result = projector.modelForPath(active.path, id);
+    assert.ok(result);
+    assert.equal(result.relationships[0]?.toPath, exact.path);
+    assert.equal(localBranchTargets(result, "beginning")[0]?.path, first.path);
+    const current = result.strands.find((row) => row.role === "current")!;
+    assert.equal(current.nodes.indexOfPath(first.path), 0);
+    assert.equal(current.nodes.indexOfPath(exact.path), 1);
+    assert.equal(current.nodes.indexOfPath(end.path), -1);
+    for (const placement of ["below", "left"] as const) {
+      const layout = layoutLocalBranchModel(result, { strandExtent: 240, placement });
+      const row = layout.strands.find((candidate) => candidate.strand === current)!;
+      const paths = row.items.flatMap((item) => item.kind === "node" ? [item.node.path] : []);
+      assert.deepEqual(paths, [first.path, exact.path, distant.path, active.path, allCards[351]!.path]);
+    }
+  });
+
+  test("duplicate peers inherit an explicit parent when address inference is off", () => {
+    const allCards = cards(["1", "1", "2"]);
+    const [first, second, parent] = allCards;
+    assert.ok(first && second && parent);
+    const result = buildLocalBranchModel({
+      cards: allCards, activePath: first.path, inferred: EMPTY_INFERRED_STRUCTURE,
+      explicit: explicitIndex([
+        { sourcePath: parent.path, targetPath: second.path, label: "peer", sourceOrder: 0 },
+      ]),
+    });
+    assert.equal(localBranchTargets(result, "higher")[0]?.path, parent.path);
+    assert.equal(localBranchTargets(result, "forward")[0]?.path, second.path);
+  });
+
   test("builds inferred strand movement without wrapping", () => {
     const allCards = cards(["1", "1a", "1b", "1b1", "1c", "2"]);
     const result = model(allCards, allCards[2]?.path ?? "");
 
     assert.notEqual(result, null);
     assert.deepEqual(
-      result?.strands.find((strand) => strand.role === "current")?.nodes
+      currentNodes(result)
         .map((node) => node.address),
       ["1a", "1b", "1c"],
     );
@@ -115,7 +209,7 @@ describe("local branch model", () => {
     );
 
     assert.deepEqual(
-      result?.strands.find((strand) => strand.role === "current")?.nodes
+      currentNodes(result)
         .map((node) => node.address),
       ["1a", "1b", "1c"],
     );
@@ -169,7 +263,7 @@ describe("local branch model", () => {
       "β",
     ]);
     assert.deepEqual(
-      result?.strands.find((strand) => strand.role === "current")?.nodes
+      currentNodes(result)
         .find((node) => node.path === active.path)?.departures
         .filter((departure) => departure.kind === "explicit")
         .map((departure) => departure.target.alias),
@@ -211,14 +305,14 @@ describe("local branch model", () => {
       sourceOrder: 0,
     }]));
     const visiblePaths = result?.strands.flatMap((strand) =>
-      strand.nodes.map((node) => node.path)
+      allNodes(strand).map((node) => node.path)
     ) ?? [];
 
     assert.equal(new Set(visiblePaths).size, visiblePaths.length);
     assert.deepEqual(
       result?.strands.map((strand) => ({
         role: strand.role,
-        addresses: strand.nodes.map((node) => node.address),
+        addresses: allNodes(strand).map((node) => node.address),
       })),
       [
         {
@@ -271,7 +365,7 @@ describe("local branch model", () => {
 
     assert.deepEqual(result?.relationships, []);
     assert.deepEqual(
-      departure?.nodes.map((node) => node.address),
+      allNodes(departure).map((node) => node.address),
       ["9a", "9b"],
     );
     assert.equal(departure?.connection?.toPath, target.path);
@@ -309,11 +403,11 @@ describe("local branch model", () => {
     }]));
     const higher = result?.strands.find((strand) => strand.role === "higher");
     const visiblePaths = result?.strands.flatMap((strand) =>
-      strand.nodes.map((node) => node.path)
+      allNodes(strand).map((node) => node.path)
     ) ?? [];
 
     assert.deepEqual(
-      higher?.nodes.filter((node) => node.address === "1/5")
+      allNodes(higher).filter((node) => node.address === "1/5")
         .map((node) => node.path),
       [firstTarget.path, exactTarget.path],
     );
@@ -355,7 +449,7 @@ describe("local branch model", () => {
     ) ?? [];
 
     assert.deepEqual(
-      departures.map((strand) => strand.nodes.map((node) => node.address)),
+      departures.map((strand) => allNodes(strand).map((node) => node.address)),
       [
         ["57,2,25a"],
         ["57,2,25b", "57,2,25c"],
@@ -368,13 +462,13 @@ describe("local branch model", () => {
       ["explicit", "explicit", "explicit", "explicit"],
     );
     assert.deepEqual(
-      result?.strands.find((strand) => strand.role === "current")?.nodes
+      currentNodes(result)
         .find((node) => node.path === active.path)?.departures
         .map((departure) => departure.kind),
       ["explicit", "explicit", "explicit", "explicit"],
     );
     const paths = departures.flatMap((strand) =>
-      strand.nodes.map((node) => node.path)
+      allNodes(strand).map((node) => node.path)
     );
     assert.equal(new Set(paths).size, paths.length);
   });
@@ -411,7 +505,7 @@ describe("local branch model", () => {
     assert.deepEqual(
       departures.map((strand) => ({
         kind: strand.connection?.kind,
-        addresses: strand.nodes.map((node) => node.address),
+        addresses: allNodes(strand).map((node) => node.address),
       })),
       [
         {
@@ -435,9 +529,7 @@ describe("local branch model", () => {
       explicit,
     );
     assert.deepEqual(
-      atExplicitContinuation?.strands.find((strand) =>
-        strand.role === "current"
-      )?.nodes.map((node) => node.address),
+      currentNodes(atExplicitContinuation).map((node) => node.address),
       ["17,1,1", "17,1,2", "17,1,3"],
     );
     assert.deepEqual(
@@ -471,8 +563,7 @@ describe("local branch model", () => {
       explicit,
     );
     assert.deepEqual(
-      atInferredFamily?.strands.find((strand) => strand.role === "current")
-        ?.nodes.map((node) => node.address),
+      currentNodes(atInferredFamily).map((node) => node.address),
       ["17,1A", "17,1a", "17,1b"],
     );
     assert.deepEqual(localBranchTargets(atInferredFamily, "backward"), []);
@@ -509,7 +600,7 @@ describe("local branch model", () => {
       result?.strands.filter((strand) => strand.role === "departure")
         .map((strand) => ({
           kind: strand.connection?.kind,
-          addresses: strand.nodes.map((node) => node.address),
+          addresses: allNodes(strand).map((node) => node.address),
         })),
       [
         { kind: "inferred", addresses: ["17,1A", "17,1a"] },
@@ -531,7 +622,7 @@ describe("local branch model", () => {
     assert.deepEqual(
       result?.strands.filter((strand) =>
         strand.role === "departure" && strand.connection?.kind === "inferred"
-      ).map((strand) => strand.nodes.map((node) => node.address)),
+      ).map((strand) => allNodes(strand).map((node) => node.address)),
       [
         ["17,1,1", "17,1,2"],
         ["17,1A", "17,1a"],
@@ -577,7 +668,7 @@ describe("local branch model", () => {
         .map((strand) => ({
           kind: strand.connection?.kind,
           label: strand.connection?.label,
-          addresses: strand.nodes.map((node) => node.address),
+          addresses: allNodes(strand).map((node) => node.address),
         })),
       [
         { kind: "inferred", label: undefined, addresses: ["PA"] },
@@ -640,7 +731,7 @@ describe("local branch model", () => {
         strand.role === "current"
       );
       assert.deepEqual(
-        current?.nodes.map((node) => node.address),
+        allNodes(current).map((node) => node.address),
         subject.addresses,
       );
       assert.equal(
@@ -700,7 +791,7 @@ describe("local branch model", () => {
     assert.deepEqual(
       departures.map((strand) => ({
         kind: strand.connection?.kind,
-        addresses: strand.nodes.map((node) => node.address),
+        addresses: allNodes(strand).map((node) => node.address),
       })),
       [
         { kind: "inferred", addresses: ["1a"] },
@@ -709,7 +800,7 @@ describe("local branch model", () => {
       ],
     );
     assert.deepEqual(
-      result?.strands.find((strand) => strand.role === "current")?.nodes
+      currentNodes(result)
         .find((node) => node.path === active.path)?.departures
         .map((departure) => departure.kind),
       ["inferred", "explicit", "explicit"],
@@ -724,9 +815,8 @@ describe("local branch model", () => {
       { path: "c.md", address: "1b", title: "Next" },
     ];
     const atNext = model(allCards, "c.md");
-    const duplicates = atNext?.strands
-      .find((strand) => strand.role === "current")?.nodes
-      .filter((node) => node.address === "1a") ?? [];
+    const duplicates = currentNodes(atNext)
+      .filter((node) => node.address === "1a");
 
     assert.deepEqual(duplicates.map((node) => node.path), ["a.md", "b.md"]);
     assert.deepEqual(duplicates.map((node) => node.duplicateIndex), [0, 1]);
@@ -855,7 +945,7 @@ describe("local branch model", () => {
     );
 
     assert.deepEqual(
-      result?.strands.find((strand) => strand.role === "current")?.nodes
+      currentNodes(result)
         .map((node) => node.path),
       [first.path, second.path],
     );
@@ -1039,7 +1129,7 @@ describe("local branch model", () => {
       }]),
     });
     const base = projector.modelForPath(active.path);
-    const departureId = base?.strands.flatMap((strand) => strand.nodes)
+    const departureId = base?.strands.flatMap(allNodes)
       .find((node) => node.path === explicitTarget.path)?.departures
       .find((departure) => departure.kind === "inferred")?.id;
     assert.notEqual(departureId, undefined);
@@ -1052,10 +1142,10 @@ describe("local branch model", () => {
     assert.equal(expanded?.expandedDepartureId, departureId);
     assert.equal(auxiliary?.id, departureId);
     assert.deepEqual(
-      auxiliary?.nodes.map((node) => node.address),
+      allNodes(auxiliary).map((node) => node.address),
       ["9a1"],
     );
-    assert.deepEqual(auxiliary?.nodes[0]?.departures, []);
+    assert.deepEqual(auxiliary?.nodes.at(0)?.departures, []);
     assert.equal(projector.modelForPath(active.path, "stale"), base);
     assert.equal(
       projector.modelForPath(
@@ -1081,7 +1171,7 @@ describe("local branch model", () => {
       explicit: explicitIndex(),
     });
     const base = projector.modelForPath(active.path);
-    const departureId = base?.strands.flatMap((strand) => strand.nodes)
+    const departureId = base?.strands.flatMap(allNodes)
       .find((node) => node.path === higherOwner.path)?.departures
       .find((departure) => departure.kind === "inferred")?.id;
     assert.notEqual(departureId, undefined);
@@ -1092,7 +1182,7 @@ describe("local branch model", () => {
 
     assert.equal(result?.expandedDepartureId, departureId);
     assert.deepEqual(
-      result?.strands.at(-1)?.nodes.map((node) => node.address),
+      allNodes(result?.strands.at(-1)).map((node) => node.address),
       ["2a"],
     );
   });

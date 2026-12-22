@@ -2,6 +2,8 @@ import {
   LocalBranchProjector,
   type LocalBranchModel,
   type LocalBranchModelInput,
+  type LocalBranchNode,
+  type LocalBranchStrand,
 } from "../../src/local-branch-model.js";
 
 export function buildLocalBranchModel(
@@ -16,4 +18,12 @@ export function buildLocalBranchModel(
     input.activePath,
     input.expandedDepartureId ?? null,
   );
+}
+
+export function fixtureNodes(nodes: readonly LocalBranchNode[]): LocalBranchStrand["nodes"] {
+  return {
+    length: nodes.length,
+    at: (index) => nodes[index],
+    indexOfPath: (path) => nodes.findIndex((node) => node.path === path),
+  };
 }

@@ -8,6 +8,8 @@ initial public beta.
 
 ### Fixed
 
+- Branch View shows each note once, marks the active card on its own strand,
+  and keeps the link to the higher strand visible when space permits.
 - Branch View keeps supplementary link labels clear of cards, omission counts
   and other labels in both orientations.
 - Filing now shows the updated position or duplicate address when another card

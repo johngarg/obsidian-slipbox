@@ -419,6 +419,41 @@ describe("local Branch View controller", () => {
     );
   });
 
+  test("distinguishes the current strand, higher context and the single active card", () => {
+    const parent: LocalBranchNode = {
+      ...branchNode("parent.md", "1"),
+      departures: [{
+        id: "departure:explicit:parent.md:a.md",
+        kind: "explicit",
+        label: "child",
+        target: { path: "a.md", address: "1a", title: "Child" },
+      }],
+    };
+    const subject = fixture({
+      ...MODEL,
+      strands: [{
+        id: "higher",
+        role: "higher",
+        nodes: fixtureNodes([parent, branchNode("peer.md", "2", 1)]),
+        selectedPath: "parent.md",
+        knownBeginning: true,
+        knownEnd: true,
+        connection: { fromPath: "parent.md", toPath: "a.md", kind: "explicit", label: "child" },
+      }, MODEL.strands[0]!],
+    });
+    const graph = subject.space.querySelector(".slipbox-local-branch-graph")!;
+    assert.equal(graph.querySelectorAll(".slipbox-local-branch-node.is-active").length, 1);
+    assert.equal(graph.querySelector("[aria-current=true]")?.getAttribute("data-focus-id"), "node:b.md");
+    assert.equal(graph.querySelectorAll("[data-strand=current] .slipbox-local-branch-node").length, 2);
+    assert.equal(graph.querySelectorAll("[data-strand=higher] .slipbox-local-branch-node").length, 2);
+    assert.ok(graph.querySelector(".is-continuation[data-strand=current]"));
+    assert.ok(graph.querySelector(".is-continuation[data-strand=higher]"));
+    assert.ok(graph.querySelector(".is-explicit.is-parent-link"));
+    assert.equal(graph.querySelector("[data-focus-id='stub:parent.md']"), null);
+    assert.ok(graph.querySelector("[data-focus-id='stub:peer.md']"));
+    subject.controller.disconnect();
+  });
+
   test("draws higher-to-current inferred and explicit connections", () => {
     for (const kind of ["inferred", "explicit"] as const) {
       const parent = branchNode("parent.md", "1");

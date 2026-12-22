@@ -1434,6 +1434,14 @@ button.slipbox-local-branch-toggle svg {
   min-width: 100%;
 }
 
+.slipbox-local-branch-track {
+  stroke: var(--interactive-accent);
+  stroke-width: 46px;
+  stroke-linecap: round;
+  opacity: 0.075;
+  pointer-events: none;
+}
+
 .slipbox-local-branch-edge {
   fill: none;
   stroke: var(--text-faint);
@@ -1450,6 +1458,15 @@ button.slipbox-local-branch-toggle svg {
 .slipbox-local-branch-edge.is-explicit {
   stroke: var(--text-accent);
   stroke-width: 1.75;
+}
+
+.slipbox-local-branch-edge.is-continuation[data-strand="current"] {
+  stroke: color-mix(in srgb, var(--interactive-accent) 60%, var(--text-faint));
+  stroke-width: 2;
+}
+
+.slipbox-local-branch-edge.is-parent-link {
+  stroke-width: 2.25;
 }
 
 .slipbox-local-branch-edge-label rect {
@@ -1491,14 +1508,26 @@ button.slipbox-local-branch-toggle svg {
   stroke-dasharray: 2 1.5;
 }
 
+:where([data-strand="higher"]) .slipbox-local-branch-node circle {
+  stroke: color-mix(in srgb, var(--text-muted) 65%, var(--background-primary));
+}
+
+:where([data-strand="current"]) .slipbox-local-branch-node {
+  color: var(--text-normal);
+}
+
+:where([data-strand="current"]) .slipbox-local-branch-node circle {
+  stroke: color-mix(in srgb, var(--interactive-accent) 55%, var(--text-muted));
+}
+
 .slipbox-local-branch-node.is-active {
   color: var(--text-normal);
 }
 
 .slipbox-local-branch-node.is-active circle {
-  fill: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+  fill: color-mix(in srgb, var(--interactive-accent) 20%, var(--background-primary));
   stroke: var(--interactive-accent);
-  stroke-width: 2.5;
+  stroke-width: 3;
 }
 
 .slipbox-local-branch-node:hover circle,
@@ -2514,6 +2543,11 @@ button.slipbox-card-color-choice.is-no-color::after {
     outline-color: Highlight;
   }
 
+  .slipbox-local-branch-track {
+    display: none;
+  }
+
+  .slipbox-local-branch-edge.is-continuation[data-strand="current"],
   .slipbox-local-branch-node.is-active circle,
   .slipbox-local-branch-edge.is-inferred,
   .slipbox-local-branch-edge.is-explicit,

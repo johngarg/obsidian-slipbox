@@ -111,6 +111,54 @@ describe("local branch model", () => {
     assert.equal(expanded.items.at(-1)?.kind, "node");
   });
 
+  test("the current supplementary interval owns its cards even across compacted gaps", () => {
+    const allCards = cards(["0", "1", "2", "02", "10", "20",
+      ...Array.from({ length: 6999 }, (_, i) => "A-" + (i + 1))]);
+    const source = allCards[1]!, target = allCards[5]!, active = allCards[25]!;
+    const result = model(allCards, active.path, explicitIndex([
+      { sourcePath: source.path, targetPath: target.path, sourceOrder: 0, label: "the supplement" },
+    ]))!;
+    const higher = result.strands.find((row) => row.role === "higher")!;
+    const current = result.strands.find((row) => row.role === "current")!;
+    assert.deepEqual(allNodes(higher).map((node) => node.address), ["0", "1", "2", "02", "10"]);
+    assert.equal(higher.nodes.indexOfPath(active.path), -1);
+    assert.equal(current.nodes.length, 7000);
+    assert.equal(current.nodes.indexOfPath(active.path), 20);
+    assert.equal(current.nodes.at(20)?.address, "A-20");
+    assert.equal(localBranchTargets(result, "higher")[0]?.path, source.path);
+    assert.equal(localBranchTargets(result, "beginning")[0]?.path, target.path);
+    assert.equal(localBranchTargets(result, "forward")[0]?.address, "A-21");
+    for (const placement of ["below", "left"] as const) {
+      const layout = layoutLocalBranchModel(result, { strandExtent: 900, placement });
+      const items = layout.strands.flatMap((row) => row.items);
+      const paths = items.flatMap((item) => item.kind === "node" ? [item.node.path] : []);
+      assert.equal(paths.length, new Set(paths).size);
+      assert.ok([source, target, active].every(({ path }) => paths.includes(path)));
+      const axis = placement === "left" ? "y" : "x";
+      const position = (path: string) =>
+        items.find((item) => item.kind === "node" && item.node.path === path)![axis];
+      assert.ok(position(active.path) - position(source.path) + layout.nodeRadius < 900 / 2,
+        "the full parent circle fits above or before the centred selection");
+      assert.equal(items.reduce((n, item) => n + (item.kind === "node" ? 1 : item.count), 0), allCards.length);
+      assert.equal(layout.labels.get(higher.connection!)?.text, "the supplement");
+    }
+  });
+
+  test("retains both sides of a bounded branch and both notes sharing its start address", () => {
+    const allCards = cards(["1", "2", "3", "3", "4", "5", "6"]);
+    const [parent, , first, second, active, end] = allCards;
+    const index = explicitIndex([
+      { sourcePath: parent!.path, targetPath: second!.path, sourceOrder: 0, label: "branch" },
+      { sourcePath: parent!.path, targetPath: end!.path, sourceOrder: 1, label: "next" },
+    ]);
+    const result = model(allCards, active!.path, index)!;
+    const higher = result.strands.find((row) => row.role === "higher")!;
+    assert.deepEqual(allNodes(higher).map((node) => node.address), ["1", "2", "5", "6"]);
+    assert.equal(higher.nodes.indexOfPath(end!.path), 2);
+    assert.deepEqual(currentNodes(result).map((n) => n.path), [first!.path, second!.path, active!.path]);
+    assert.equal(higher.connection?.toPath, second!.path);
+  });
+
   test("a long explicit interval keeps both duplicate paths and distant reconnections", () => {
     const addresses = Array.from({ length: 400 }, (_, i) => `P/${i}`);
     addresses.splice(31, 0, "P/31");
@@ -1300,6 +1348,7 @@ describe("local branch model", () => {
     const rebuilt = model(allCards, first.path);
 
     assert.equal(withCycle?.strands.length, 2);
+    assert.equal(withCycle?.strands.flatMap(allNodes).length, 2);
     assert.equal(withCycle?.relationships.length, 1);
     assert.equal(withCycle?.navigation.explicit.length, 1);
     assert.equal(

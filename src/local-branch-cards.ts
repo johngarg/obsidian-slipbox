@@ -32,6 +32,45 @@ export class BranchCardRange implements LocalBranchSequence<LocalBranchCard> {
   slice(start: number, end = this.length): BranchCardRange {
     return new BranchCardRange(this.cards, this.positions, this.offset + start, end - start);
   }
+
+  /** Skip ranges already shown on other strands, without scanning the family. */
+  without(occupied: readonly BranchCardRange[]): LocalBranchSequence<LocalBranchCard> {
+    const end = this.offset + this.length;
+    const overlaps = occupied.filter((range) =>
+      range.cards === this.cards && range.length > 0 && range.offset < end &&
+      range.offset + range.length > this.offset
+    ).sort((a, b) => a.offset - b.offset);
+    if (overlaps.length === 0) return this;
+
+    // A bounded branch can leave cards on both sides of the removed interval.
+    const pieces: { start: number; end: number; index: number }[] = [];
+    let start = this.offset;
+    let length = 0;
+    function keepUntil(stop: number): void {
+      if (stop <= start) return;
+      pieces.push({ start, end: stop, index: length });
+      length += stop - start;
+    }
+    for (const range of overlaps) {
+      keepUntil(range.offset);
+      start = Math.max(start, range.offset + range.length);
+    }
+    keepUntil(end);
+    return {
+      length,
+      at: (index) => {
+        if (index < 0 || index >= length) return undefined;
+        const piece = pieces.find((part) => index < part.index + part.end - part.start);
+        return piece && this.cards[piece.start + index - piece.index];
+      },
+      indexOfPath: (path) => {
+        const position = this.positions.get(path);
+        if (position === undefined) return -1;
+        const piece = pieces.find((part) => position >= part.start && position < part.end);
+        return piece === undefined ? -1 : piece.index + position - piece.start;
+      },
+    };
+  }
 }
 
 export function explicitDepartureId(source: string, target: string): string {

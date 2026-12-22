@@ -73,9 +73,14 @@ export function layoutLocalBranchModel(
     Math.floor((viewportWidth - PADDING_X * 2) / SLOT_WIDTH),
   );
   const requiredPaths = connectionEndpoints(model);
+  // The current card lines up with the centre of the Deck card. In a long
+  // strand, reserve space before it for the parent link and an omission gap.
+  const hasParent = model.strands.some((strand) => strand.role === "higher");
+  const linkedBudget = Math.max(3, 2 * (Math.floor(budget / 2) - 2));
   const projected = model.strands.map((strand) => projectStrand(
     strand,
-    budget,
+    hasParent && strand.role === "current" && strand.nodes.length > budget
+      ? linkedBudget : budget,
     requiredPaths,
     options.expandedGapIds ?? new Set(),
   ));

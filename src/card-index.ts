@@ -99,12 +99,12 @@ export class CardIndex {
     const unfiled = indexed.unfiledPaths
       .map((path) => filesByPath.get(path))
       .filter((file): file is TFile => file !== undefined);
+    const lookups = buildFiledCardLookups(filed);
     const backlinksByTargetPath = indexFiledBacklinks(
-      filed,
+      lookups.byPath,
       this.app.metadataCache.resolvedLinks,
     );
 
-    const lookups = buildFiledCardLookups(filed);
     const explicitBranches = config.explicitBranchLinks
       ? indexExplicitBranches(
         filed.map((card, deckIndex) => ({

@@ -8,7 +8,7 @@ import {
   type ExplicitBranch,
   type ExplicitBranchIndex,
 } from "./branch-links.js";
-import type { CardIndexConfig } from "./card-index-config.js";
+import { cardIndexConfigChange, type CardIndexConfig } from "./card-index-config.js";
 import { resolveFiledCardLink } from "./card-links.js";
 import {
   buildFiledCardLookups,
@@ -65,9 +65,11 @@ export class CardIndex {
     return this.current;
   }
 
-  configure(config: CardIndexConfig): void {
+  configure(config: CardIndexConfig): boolean {
+    const changed = cardIndexConfigChange(this.config, config) !== "unchanged";
     // Replace every option together so a refresh cannot see a partial update.
     this.config = config;
+    return changed;
   }
 
   /** Read fresh placement data without building lookup maps or link indexes. */
@@ -164,6 +166,14 @@ export class CardIndex {
 
   filedByFile(file: TFile): FiledCard | undefined {
     return this.filedByPath(file.path);
+  }
+
+  /** A path may have been deleted, reused or edited before the next index event. */
+  isCurrentFiledCard(file: TFile): boolean {
+    const card = this.filedByPath(file.path);
+    if (card?.file !== file || this.fileAtPath(file.path) !== file) return false;
+    const metadata = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    return cardMetadataRecord(file.path, metadata, this.config.addressProperty).address === card.address;
   }
 
   filedAtAddress(address: string): readonly FiledCard[] {

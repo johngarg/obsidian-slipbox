@@ -700,6 +700,8 @@ export class DeckView extends ItemView {
     return true;
   }
 
+  private pendingPull?: { file: TFile; refresh: Promise<void> };
+
   private async toggleFocusedCardOnDesk(
     card: FiledCard,
     focusPulledCard: boolean,
@@ -721,17 +723,21 @@ export class DeckView extends ItemView {
       this.assignCardFocus(deckCardFocus(card.path));
     }
 
-    // toggleFileOnDesk updates the shared Desk synchronously before refreshing
-    // views. Assigning logical Desk focus immediately makes a quick p, e chord
-    // reliable even while the refreshed card presentation is mounting.
+    // Assign logical focus immediately when possible. A queued index refresh
+    // can postpone the pull, so a fast edit must wait for that same file.
     const refresh = this.plugin.deskService.toggleFile(card.file);
+    if (!wasOnDesk) this.pendingPull = { file: card.file, refresh };
     if (focusTarget === "desk") {
       const position = this.plugin.deskService.positionOf(card.path);
       if (position !== null) {
         this.assignCardFocus(deskCardFocus(card.path, position.pileId));
       }
     }
-    await refresh;
+    try {
+      await refresh;
+    } finally {
+      if (this.pendingPull?.refresh === refresh) delete this.pendingPull;
+    }
 
     if (focusTarget !== "desk" || !this.focusDeskCardAtPath(card.path)) {
       return;
@@ -1688,6 +1694,7 @@ export class DeckView extends ItemView {
   }
 
   private async editCardOnDesk(file: TFile): Promise<void> {
+    if (this.pendingPull?.file === file) await this.pendingPull.refresh;
     if (!this.plugin.deskService.contains(file.path)) {
       new Notice("Put the card on the Desk before editing it.");
       return;

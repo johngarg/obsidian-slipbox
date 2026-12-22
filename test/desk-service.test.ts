@@ -15,10 +15,11 @@ function subject(available = true) {
   let publications = 0;
   const runtime = {
     index: {
-      filedByFile: () => available ? { path: FILE.path } : undefined,
+      isCurrentFiledCard: () => available,
     },
-    refresh: async (request: { afterReconcile?: (value: VaultCardIndex) => void }) => {
-      request.afterReconcile?.(SNAPSHOT);
+    queue() {},
+    ensureCurrent: async (apply: (value: VaultCardIndex) => void) => {
+      apply(SNAPSHOT);
       publications += 1;
     },
   } as unknown as CardIndexRuntime;
@@ -63,7 +64,7 @@ describe("DeskService", () => {
     assert.equal(publications(), 1);
   });
 
-  test("coordinates a fresh index publication before pulling a card", async () => {
+  test("coordinates one view publication before pulling a card", async () => {
     const { service, publications } = subject();
     await service.toggleFile(FILE);
     assert.equal(service.contains(FILE.path), true);

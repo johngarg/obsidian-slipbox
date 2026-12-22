@@ -252,7 +252,7 @@ export default class SlipboxPlugin extends Plugin {
   }
 
   async openDeck(): Promise<DeckView> {
-    await this.indexRuntime.refresh();
+    await this.indexRuntime.ensureCurrent();
     return this.revealDeck();
   }
 

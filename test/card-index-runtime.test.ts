@@ -11,6 +11,7 @@ function subject() {
   const scheduled = new Map<number, () => void>();
   let sequence = 0;
   const index = {
+    snapshot: SNAPSHOT,
     buildSnapshot: () => {
       events.push("build");
       return SNAPSHOT;

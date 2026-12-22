@@ -26,6 +26,8 @@ initial public beta.
 
 ### Improved
 
+- Reopening the Deck or pulling out a card reuses the current index. Editing
+  immediately after a pull waits for that card to reach the Desk.
 - Finishing an inline edit and handling delayed updates require fewer scans
   of large card collections.
 - Expanded Desk piles load Markdown previews as cards come into view, giving

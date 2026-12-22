@@ -75,17 +75,17 @@ export class DeskService {
 
   async toggleFile(file: TFile): Promise<void> {
     let available = false;
-    await this.environment.indexRuntime.refresh({
-      afterReconcile: () => {
-        available = this.environment.indexRuntime.index.filedByFile(file) !== undefined;
-        if (available) {
-          this.current = toggleFiledCard(
-            this.current,
-            { cardRef: file.path, kind: "filed" },
-            this.createPileId(),
-          );
-        }
-      },
+    const runtime = this.environment.indexRuntime;
+    if (!runtime.index.isCurrentFiledCard(file)) runtime.queue();
+    await runtime.ensureCurrent(() => {
+      available = runtime.index.isCurrentFiledCard(file);
+      if (available) {
+        this.current = toggleFiledCard(
+          this.current,
+          { cardRef: file.path, kind: "filed" },
+          this.createPileId(),
+        );
+      }
     });
     if (!available) {
       this.environment.notify("Only an available filed card can be pulled out.");

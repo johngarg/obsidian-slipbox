@@ -79,7 +79,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
       view.deskRenderer.clear();space.replaceChildren();
       Object.assign(content.dataset,{deckOrientation:p.settings.deckOrientation,deckStackModel:p.settings.deckStackModel,deskCardSize:p.settings.deskCardSize});
       space.style.transform=`translate(${pan[0]}px, ${pan[1]}px)`;space.style.setProperty('--slipbox-deck-top',view.measure.defaultTop+'px');
-      await view.deskRenderer.render(stage,space,null,null,()=>true);
+      view.deskRenderer.render(stage,space,null,null);
       view.installMeasurements();
       view.deskRenderer.positionPiles?.();
     };

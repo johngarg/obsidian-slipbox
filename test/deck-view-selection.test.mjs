@@ -542,7 +542,10 @@ for (const orientation of ['horizontal', 'vertical']) for (const model of ['draw
       activeDocument: window.document, canShowView: () => true, placement: () => 'auto', orientation: () => orientation,
       showTooltips: () => false, previewLinksOnHover: () => false, setIcon() {},
       modelForPath: path => ({activePath: path, activeAddress: path, expandedDepartureId: null, relationships: [],
-        strands: [{id:'current',role:'current',nodes:[{path,address:path,title:path,duplicateIndex:0,duplicateCount:1,departures:[]}],selectedPath:path,knownBeginning:true,knownEnd:true}],
+        strands: [{id:'current',role:'current',nodes:{
+          length: 1, indexOfPath: candidate => candidate === path ? 0 : -1,
+          at: () => ({path,address:path,title:path,duplicateIndex:0,duplicateCount:1,departures:[]}),
+        },selectedPath:path,knownBeginning:true,knownEnd:true}],
         navigation:{backward:[],forward:[],beginning:[],inferred:[],explicit:[],higher:[]}}),
       chooseDeparture: async () => null, activate() {}, preview() {}, runAfterEditing: (_, action) => action(),
     });

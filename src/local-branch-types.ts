@@ -39,10 +39,17 @@ export interface LocalBranchRelationship extends LocalBranchConnection {
   readonly toStrandId: string;
 }
 
+/** Positions are relative to the strand, including any compacted intervals. */
+export interface LocalBranchSequence<T> {
+  readonly length: number;
+  at(index: number): T | undefined;
+  indexOfPath(path: string): number;
+}
+
 export interface LocalBranchStrand {
   readonly id: string;
   readonly role: LocalBranchStrandRole;
-  readonly nodes: readonly LocalBranchNode[];
+  readonly nodes: LocalBranchSequence<LocalBranchNode>;
   readonly selectedPath: string;
   readonly knownBeginning: boolean;
   readonly knownEnd: boolean;

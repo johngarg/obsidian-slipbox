@@ -98,13 +98,13 @@ export function inlineEditPresentationFingerprint(
 export function matchesInlineEditRefreshGuard(
   guard: InlineEditRefreshGuard | null,
   modified: number | null,
-  presentationFingerprint: string,
+  currentFingerprint: () => string,
   now = Date.now(),
 ): boolean {
   return guard !== null &&
     now <= guard.expiresAt &&
     modified === guard.modified &&
-    presentationFingerprint === guard.presentationFingerprint;
+    currentFingerprint() === guard.presentationFingerprint;
 }
 
 /** Let card-header controls dispatch their own save-before-action sequence. */

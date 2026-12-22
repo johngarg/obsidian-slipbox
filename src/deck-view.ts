@@ -1042,14 +1042,15 @@ export class DeckView extends ItemView {
     if (!this.plugin.cards.isUnfiled(file)) {
       return { kind: "not-unfiled" };
     }
+    const duplicatePaths = this.plugin.index.filedAtAddress(address).map(
+      (card) => card.path,
+    );
     return {
       kind: "ready",
       preview: this.plugin.filingService.preview(file, address),
-      duplicatePaths: this.plugin.index.filedAtAddress(address).map(
-        (card) => card.path,
-      ),
+      duplicatePaths,
       duplicatesBlocked:
-        this.plugin.filingService.duplicateOccupants(address).length > 0,
+        this.plugin.settings.duplicateAddresses === "problem" && duplicatePaths.length > 0,
     };
   }
 
@@ -2657,9 +2658,7 @@ export class DeckView extends ItemView {
       await this.plugin.indexRuntime.refresh({
         reason: "index",
         afterReconcile: (snapshot) => {
-          const filed = snapshot.filed.find(
-            (card) => card.path === request.file.path,
-          );
+          const filed = snapshot.lookups.byPath.get(request.file.path);
           if (filed !== undefined) {
             this.deckViewport.navigate(filed.path, snapshot.filed);
             this.assignCardFocus(deckCardFocus(filed.path));

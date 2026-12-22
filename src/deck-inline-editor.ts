@@ -8,6 +8,7 @@ import {
   inlineEditPresentationFingerprint,
   matchesInlineEditRefreshGuard,
   shouldFinishInlineEditFromPointerDown,
+  type InlineEditRefreshGuard,
 } from "./inline-edit-interactions.js";
 import type {
   DetachedInlineEditDraft,
@@ -75,7 +76,7 @@ export class DeckInlineEditor {
   private startingPath: string | null = null;
   private renderRefreshDeferred = false;
   private inlineIndexRefreshDeferred = false;
-  private recentInlineEditRefresh: { path: string; modified: number; presentationFingerprint: string; expiresAt: number; } | null = null;
+  private recentInlineEditRefresh: (InlineEditRefreshGuard & { path: string }) | null = null;
   private focusFrame: number | null = null;
   private generation = 0;
   private disposed = false;
@@ -89,6 +90,7 @@ export class DeckInlineEditor {
 
   onRefresh(reason: "full" | "index" | "ordering"): "render" | "defer" | "metadata" {
     if (this.inlineEdit !== null || this.inlineEditStarting) {
+      if (this.renderRefreshDeferred) return "defer";
       const editing = this.inlineEdit;
       if (
         reason === "index" &&
@@ -111,7 +113,7 @@ export class DeckInlineEditor {
       matchesInlineEditRefreshGuard(
         recent,
         this.environment.index.fileAtPath(recent.path)?.stat.mtime ?? null,
-        this.currentInlineEditPresentationFingerprint(recent.path),
+        () => this.currentInlineEditPresentationFingerprint(recent.path),
       )
     ) {
       return "metadata";
@@ -182,9 +184,7 @@ export class DeckInlineEditor {
     const path = editing.controller.snapshot.path;
     const shouldSkipRender = ["view-close", "plugin-unload", "quit"]
       .some((reason) => reasons.has(reason));
-    // The metadata cache can change before its debounced index refresh arrives.
-    const requiresFullRefresh = this.renderRefreshDeferred ||
-      editing.presentationFingerprint !== this.currentInlineEditPresentationFingerprint(path);
+    const renderDeferred = this.renderRefreshDeferred;
     const refreshBacklinks = this.inlineIndexRefreshDeferred;
     this.renderRefreshDeferred = false;
     this.inlineIndexRefreshDeferred = false;
@@ -200,7 +200,9 @@ export class DeckInlineEditor {
     ]);
 
     if (!shouldSkipRender) {
-      if (requiresFullRefresh) {
+      // The metadata cache can change before its debounced index refresh arrives.
+      if (renderDeferred ||
+        editing.presentationFingerprint !== this.currentInlineEditPresentationFingerprint(path)) {
         this.recentInlineEditRefresh = null;
         await this.environment.refresh();
       } else {
@@ -209,8 +211,7 @@ export class DeckInlineEditor {
         this.recentInlineEditRefresh = {
           path,
           modified,
-          presentationFingerprint:
-            this.currentInlineEditPresentationFingerprint(path),
+          presentationFingerprint: editing.presentationFingerprint,
           expiresAt: Date.now() + 2_000,
         };
         await this.environment.rerenderEdited(editing.file, editing.bodyEl, editing.renderedScrollTop);

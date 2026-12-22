@@ -21,10 +21,16 @@ initial public beta.
 
 ### Improved
 
+- Finishing an inline edit and handling delayed updates require fewer scans
+  of large card collections.
 - Expanded Desk piles load Markdown previews as cards come into view, giving
   focused cards and cards being filed priority.
+- Filing checks now build backlinks and branch graphs only when publishing the
+  updated Deck. Typing an address reuses the Deck's existing duplicate lookup.
 - Reuse card lookup maps within each index snapshot and avoid repeated Desk scans
   when rebuilding the Deck map, reducing work in large vaults.
+- Branch View now prepares details only for cards it displays, speeding up
+  navigation on long strands.
 
 ## [0.16.0] - 2026-09-19
 

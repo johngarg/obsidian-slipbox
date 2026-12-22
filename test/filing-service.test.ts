@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { App, TFile } from "obsidian";
 
-import type { CardIndex, FiledCard, VaultCardIndex } from "../src/card-index.js";
+import type { CardIndex } from "../src/card-index.js";
 import type { CardIndexRuntime } from "../src/card-index-runtime.js";
+import type { FiledCardRecord } from "../src/card-metadata.js";
 import type { CardService } from "../src/card-service.js";
 import type { DeskService } from "../src/desk-service.js";
 import { FilingService } from "../src/filing-service.js";
@@ -17,23 +18,15 @@ const SOURCE = {
   extension: "md",
 } as TFile;
 
-function filed(path: string, address: string): FiledCard {
-  return { path, address, file: { ...SOURCE, path } };
-}
-
-function snapshot(cards: readonly FiledCard[]): VaultCardIndex {
-  return { filed: cards } as unknown as VaultCardIndex;
-}
-
 function subject(options: {
   readonly settings?: Partial<SlipboxSettings>;
-  readonly builds?: readonly VaultCardIndex[];
+  readonly orders?: readonly (readonly FiledCardRecord[])[];
+  readonly replaceDuringWrite?: boolean;
   readonly cacheReady?: boolean;
   readonly writeError?: Error;
 } = {}) {
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
-  const shared = snapshot([]);
-  const builds = [...(options.builds ?? [snapshot([]), snapshot([])])];
+  const orders = [...(options.orders ?? [])];
   const notices: string[] = [];
   const removed: string[] = [];
   let currentFile: TFile = SOURCE;
@@ -54,13 +47,14 @@ function subject(options: {
         if (options.writeError !== undefined) {
           throw options.writeError;
         }
+        if (options.replaceDuringWrite) currentFile = { ...SOURCE };
         update(frontmatter);
       },
     },
   } as unknown as App;
   const index = {
-    snapshot: shared,
-    buildSnapshot: () => builds.shift() ?? snapshot([]),
+    snapshot: { filed: [] },
+    buildFilingOrder: () => orders.shift() ?? [],
   } as unknown as CardIndex;
   const runtime = {
     suppressQueuedRefresh: <T>(operation: () => Promise<T>) => operation(),
@@ -102,8 +96,30 @@ describe("FilingService", () => {
     assert.match(value.notices[0] ?? "", /source path/);
   });
 
+  test("checks source identity again inside the write", async () => {
+    const value = subject({ replaceDuringWrite: true });
+    const preview = value.service.preview(SOURCE, "A/1");
+    assert.equal((await value.service.file(SOURCE, preview)).status, "failed");
+    assert.equal(value.frontmatter()[DEFAULT_SETTINGS.addressProperty], "");
+    assert.deepEqual(value.removed, []);
+    assert.match(value.notices[0] ?? "", /source path/);
+  });
+
+  test("preserves a removed or changed address in the live frontmatter", async () => {
+    for (const live of [{}, { signature: "New" }, { signature: 3 }]) {
+      const value = subject({ settings: { addressProperty: "signature" } });
+      const preview = value.service.preview(SOURCE, "A/1");
+      const original = { ...live };
+      value.setFrontmatter(live);
+      assert.equal((await value.service.file(SOURCE, preview)).status, "failed");
+      assert.equal(value.writes(), 1);
+      assert.deepEqual(value.frontmatter(), original);
+      assert.deepEqual(value.removed, []);
+    }
+  });
+
   test("detects a stale preview before the write", async () => {
-    const value = subject({ builds: [snapshot([filed("Earlier.md", "A/0")])] });
+    const value = subject({ orders: [[{ path: "Earlier.md", address: "A/0" }]] });
     const preview = value.service.preview(SOURCE, "A/1");
     assert.equal(
       (await value.service.file(SOURCE, preview)).status,
@@ -114,7 +130,7 @@ describe("FilingService", () => {
 
   test("detects a stale preview during the frontmatter write", async () => {
     const value = subject({
-      builds: [snapshot([]), snapshot([filed("Earlier.md", "A/0")])],
+      orders: [[], [{ path: "Earlier.md", address: "A/0" }]],
     });
     const preview = value.service.preview(SOURCE, "A/1");
     assert.equal(
@@ -127,11 +143,14 @@ describe("FilingService", () => {
   test("blocks a duplicate that appears during the write", async () => {
     const value = subject({
       settings: { duplicateAddresses: "problem" },
-      builds: [snapshot([]), snapshot([filed("Race.md", "A/1")])],
+      orders: [[], [
+        { path: "Race.md", address: "A/1" },
+        { path: "Race2.md", address: "A/1" },
+      ]],
     });
     const preview = value.service.preview(SOURCE, "A/1");
     assert.equal((await value.service.file(SOURCE, preview)).status, "failed");
-    assert.match(value.notices[0] ?? "", /A\/1 is already used/);
+    assert.match(value.notices[0] ?? "", /A\/1 is already used by 2 cards/);
   });
 
   test("reports failed writes without mutating Desk state", async () => {

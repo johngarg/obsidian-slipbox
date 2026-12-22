@@ -376,31 +376,31 @@ describe("inline edit exit arbitration", () => {
     assert.equal(matchesInlineEditRefreshGuard(
       guard,
       20,
-      "same-presentation",
+      () => "same-presentation",
       1_000,
     ), true);
     assert.equal(matchesInlineEditRefreshGuard(
       guard,
       20,
-      "same-presentation",
+      () => "same-presentation",
       2_000,
     ), true);
     assert.equal(matchesInlineEditRefreshGuard(
       guard,
       21,
-      "same-presentation",
+      () => assert.fail("A newer revision needs a render"),
       2_000,
     ), false);
     assert.equal(matchesInlineEditRefreshGuard(
       guard,
       20,
-      "changed-presentation",
+      () => "changed-presentation",
       2_000,
     ), false);
     assert.equal(matchesInlineEditRefreshGuard(
       guard,
       20,
-      "same-presentation",
+      () => assert.fail("An expired guard cannot suppress a refresh"),
       3_001,
     ), false);
   });

@@ -8,7 +8,7 @@ import type {
 } from "obsidian";
 import { errorMessage, isRecord } from "./value-utils.js";
 
-import { validateAddress } from "./address-order.js";
+import { cardMetadataRecord, classifyCardAddress } from "./card-metadata.js";
 import {
   CARD_COLOR_PROPERTY,
   parseCardColor,
@@ -40,7 +40,7 @@ import {
 } from "./new-note.js";
 import type { SlipboxSettings } from "./settings.js";
 
-export type CardMetadataState = "ordinary" | "unfiled" | "filed" | "invalid";
+export type CardMetadataState = ReturnType<typeof classifyCardAddress>["kind"];
 
 export interface CardServiceEnvironment {
   readonly app: App;
@@ -94,23 +94,7 @@ export class CardService {
     const rawFrontmatter: unknown =
       this.environment.app.metadataCache.getFileCache(file)?.frontmatter;
     const frontmatter = isRecord(rawFrontmatter) ? rawFrontmatter : undefined;
-    if (
-      frontmatter === undefined ||
-      !Object.prototype.hasOwnProperty.call(
-        frontmatter,
-        settings.addressProperty,
-      )
-    ) {
-      return "ordinary";
-    }
-    const value = frontmatter[settings.addressProperty];
-    if (value === "" || value === null || value === undefined) {
-      return "unfiled";
-    }
-    if (typeof value !== "string") {
-      return "invalid";
-    }
-    return validateAddress(value).valid ? "filed" : "invalid";
+    return classifyCardAddress(cardMetadataRecord(file.path, frontmatter, settings.addressProperty)).kind;
   }
 
   isUnfiled(file: TFile): boolean {
@@ -148,7 +132,7 @@ export class CardService {
         file,
         (frontmatter: Record<string, unknown>) => {
           const property = this.environment.settings().addressProperty;
-          if (Object.prototype.hasOwnProperty.call(frontmatter, property)) {
+          if (classifyCardAddress(cardMetadataRecord(file.path, frontmatter, property)).kind !== "ordinary") {
             throw new Error(`This note already has a ${property} property`);
           }
           frontmatter[property] = "";

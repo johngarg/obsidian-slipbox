@@ -18,22 +18,29 @@ function fixture(address, duplicateAddresses = 'allowed') {
   const { CardIndex, cardIndexConfig, CardIndexRuntime, CardService, DeckView,
     FilingService, FilingSession, DEFAULT_SETTINGS } = load({
     Notice: class { constructor(message) { events.push(message); } },
+    getLinkpath: link => link,
   });
-  const settings = { ...DEFAULT_SETTINGS, duplicateAddresses };
+  const settings = {
+    ...DEFAULT_SETTINGS, duplicateAddresses, explicitBranchLinks: true, inferAddressBranches: true,
+  };
   const card = (basename, value) => ({
     path: basename + '.md', basename, frontmatter: { [settings.addressProperty]: value },
   });
   const source = card('Source', '');
   const files = [card('A', 'A'), source, card('C', 'C')];
-  const get = path => files.find(file => file.path === path);
+  files[0].links = [{ link: source.path, original: '[[Source.md|+child]]' }];
+  const get = path => files.find(file => file.path === path) ?? null;
   const timers = new Set();
   let writes = 0;
   const app = {
-    metadataCache: { getFileCache: file => file, resolvedLinks: {} },
+    metadataCache: {
+      getFileCache: file => file, getFirstLinkpathDest: get,
+      resolvedLinks: { 'A.md': { 'Source.md': 1 } },
+    },
     vault: { getMarkdownFiles: () => files, getAbstractFileByPath: get, getFileByPath: get },
     fileManager: {
       async processFrontMatter(file, update) {
-        if (++writes === 1) {
+        if (++writes === 1 && address !== undefined) {
           files.push(card('Incoming', address));
           indexRuntime.queue();
         }
@@ -59,7 +66,7 @@ function fixture(address, duplicateAddresses = 'allowed') {
   });
   const input = { ownerDocument: { activeElement: null } };
   const view = Object.assign(Object.create(DeckView.prototype), {
-    plugin: { index, indexRuntime, cards, filingService },
+    plugin: { index, indexRuntime, cards, filingService, settings },
     deskRenderer: {
       filingInput: input,
       updateFilingState({ phase }) {
@@ -83,6 +90,31 @@ function fixture(address, duplicateAddresses = 'allowed') {
     sourceAddress: () => source.frontmatter[settings.addressProperty],
     insertBeforeWrite: () => files.push(card('Incoming', address)),
   };
+}
+
+test('only the final publication builds a complete snapshot when filing succeeds', async t => {
+  const { view, index, events, timers } = fixture();
+  const build = t.mock.method(index, 'buildSnapshot');
+  await view.confirmFiling();
+  assert.equal(build.mock.callCount(), 1);
+  assert.equal(index.filedByPath('Source.md').address, 'B');
+  assert.equal(index.backlinksForPath('Source.md')[0].path, 'A.md');
+  assert.equal(index.incomingBranchesForPath('Source.md')[0].sourcePath, 'A.md');
+  assert.equal(index.snapshot.inferredStructure.nodesByAddress.get('B').paths[0], 'Source.md');
+  assert.deepEqual(events.filter(event => event === 'publish'), ['publish']);
+  assert.equal(timers.size, 0);
+});
+
+for (const policy of ['allowed', 'problem']) {
+  test('typing an occupied address shows its paths under the ' + policy + ' policy', async () => {
+    const { view, session, sourceAddress, writes } = fixture(undefined, policy);
+    session.updateInput('A');
+    assert.deepEqual([...session.snapshot.duplicatePaths], ['A.md']);
+    assert.equal(session.canConfirm, policy === 'allowed');
+    await view.confirmFiling();
+    assert.equal(writes(), policy === 'allowed' ? 1 : 0);
+    assert.equal(sourceAddress(), policy === 'allowed' ? 'A' : '');
+  });
 }
 
 test('a concurrent predecessor is shown before a single deliberate filing retry', async () => {

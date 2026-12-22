@@ -70,22 +70,32 @@ export class CardIndex {
     this.config = config;
   }
 
+  /** Read fresh placement data without building lookup maps or link indexes. */
+  buildFilingOrder(): readonly FiledCardRecord[] {
+    // Both policies retain every occupant. Only a full snapshot needs duplicate reports.
+    return this.classify(this.app.vault.getMarkdownFiles(), {
+      ...this.config,
+      duplicatePolicy: "allowed",
+    }).filed;
+  }
+
+  private classify(
+    markdownFiles: readonly TFile[],
+    { addressProperty, ordering, duplicatePolicy }: CardIndexConfig,
+  ): CardMetadataIndex {
+    const records = markdownFiles.map((file) => cardMetadataRecord(
+      file.path,
+      this.app.metadataCache.getFileCache(file)?.frontmatter,
+      addressProperty,
+    ));
+    return indexCardMetadata(records, addressProperty, ordering, duplicatePolicy);
+  }
+
   /** Build a complete snapshot without changing the shared published index. */
   buildSnapshot(): VaultCardIndex {
     const config = this.config;
     const markdownFiles = this.app.vault.getMarkdownFiles();
-    const records = markdownFiles.map((file) => cardMetadataRecord(
-      file.path,
-      this.app.metadataCache.getFileCache(file)?.frontmatter,
-      config.addressProperty,
-    ));
-
-    const indexed = indexCardMetadata(
-      records,
-      config.addressProperty,
-      config.ordering,
-      config.duplicatePolicy,
-    );
+    const indexed = this.classify(markdownFiles, config);
     const filesByPath = new Map(markdownFiles.map((file) => [file.path, file]));
     const filed: FiledCard[] = [];
 

@@ -4,6 +4,7 @@ import { errorMessage } from "./value-utils.js";
 import { validateAddress } from "./address-order.js";
 import type { CardIndexRuntime } from "./card-index-runtime.js";
 import type { CardIndex } from "./card-index.js";
+import type { FiledCardRecord } from "./card-metadata.js";
 import type { CardService } from "./card-service.js";
 import type { DeskService } from "./desk-service.js";
 import {
@@ -44,13 +45,6 @@ export class FilingService {
     );
   }
 
-  duplicateOccupants(address: string): readonly string[] {
-    return this.duplicatePaths(
-      address,
-      this.environment.index.snapshot.filed,
-    );
-  }
-
   async file(file: TFile, preview: FilingPreview): Promise<FileCardResult> {
     return this.environment.indexRuntime.suppressQueuedRefresh(async () => {
       let placementChanged = false;
@@ -61,14 +55,11 @@ export class FilingService {
           throw new Error("The source card is no longer unfiled");
         }
 
-        let snapshot = this.environment.index.buildSnapshot();
-        if (!this.previewMatches(file, preview, snapshot.filed)) {
+        const preflight = this.environment.index.buildFilingOrder();
+        if (!this.previewMatches(file, preview, preflight)) {
           return { status: "preview-changed" };
         }
-        duplicateCount = this.duplicatePaths(
-          preview.address,
-          snapshot.filed,
-        ).length;
+        duplicateCount = this.blockedDuplicateCount(preview.address, preflight);
         if (duplicateCount > 0) {
           this.environment.notify(
             duplicateFilingMessage(preview.address, duplicateCount),
@@ -94,16 +85,13 @@ export class FilingService {
               );
             }
 
-            snapshot = this.environment.index.buildSnapshot();
+            const liveOrder = this.environment.index.buildFilingOrder();
             this.assertSource(file, preview.sourcePath);
-            duplicateCount = this.duplicatePaths(
-              preview.address,
-              snapshot.filed,
-            ).length;
+            duplicateCount = this.blockedDuplicateCount(preview.address, liveOrder);
             if (duplicateCount > 0) {
               throw new Error("A duplicate address appeared during filing");
             }
-            if (!this.previewMatches(file, preview, snapshot.filed)) {
+            if (!this.previewMatches(file, preview, liveOrder)) {
               placementChanged = true;
               throw new Error("The previewed filing position changed");
             }
@@ -140,22 +128,24 @@ export class FilingService {
     });
   }
 
-  private duplicatePaths(
+  private blockedDuplicateCount(
     address: string,
-    filed: CardIndex["snapshot"]["filed"],
-  ): readonly string[] {
+    filed: readonly FiledCardRecord[],
+  ): number {
     if (this.environment.settings().duplicateAddresses !== "problem") {
-      return [];
+      return 0;
     }
-    return filed
-      .filter((card) => card.address === address)
-      .map((card) => card.path);
+    let count = 0;
+    for (const card of filed) {
+      if (card.address === address) count += 1;
+    }
+    return count;
   }
 
   private previewMatches(
     file: TFile,
     preview: FilingPreview,
-    filed: CardIndex["snapshot"]["filed"],
+    filed: readonly FiledCardRecord[],
   ): boolean {
     const settings = this.environment.settings();
     if (

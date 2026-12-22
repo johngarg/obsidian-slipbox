@@ -23,6 +23,8 @@ initial public beta.
 
 - Expanded Desk piles load Markdown previews as cards come into view, giving
   focused cards and cards being filed priority.
+- Filing checks now build backlinks and branch graphs only when publishing the
+  updated Deck. Typing an address reuses the Deck's existing duplicate lookup.
 - Reuse card lookup maps within each index snapshot and avoid repeated Desk scans
   when rebuilding the Deck map, reducing work in large vaults.
 

@@ -160,11 +160,30 @@ test('constructor owns autosave, concurrent finalisation and recent index refres
   assert.equal(s.editor.onRefresh('index'), 'render');
 });
 
+test('a body-only save compares each title once and a newer revision skips the comparison', async t => {
+  const s = subject(t);
+  await s.begin();
+  s.type('Changed');
+  const titles = [];
+  s.environment.cards.displayTitle = file => {
+    titles.push(file.path);
+    return file.path;
+  };
+  assert.equal(await s.editor.finish('escape'), true);
+  assert.deepEqual(titles, [s.file.path, s.other.path]);
+  titles.length = 0;
+  s.file.stat.mtime++;
+  assert.equal(s.editor.onRefresh('index'), 'render');
+  assert.deepEqual(titles, []);
+});
+
 for (const reason of ['full', 'ordering']) test(reason + ' refresh waits for the edit then renders once', async t => {
   const s = subject(t);
   await s.begin();
   s.type('Changed');
   assert.equal(s.editor.onRefresh(reason), 'defer');
+  s.environment.cards.displayTitle = () => assert.fail('A full render is already required');
+  assert.equal(s.editor.onRefresh('index'), 'defer');
   assert.equal(await s.editor.finish('outside-pointer'), true);
   assert.equal(s.calls.filter(c => c === 'refresh').length, 1);
   assert.equal(s.calls.includes('edited'), false);
@@ -261,6 +280,7 @@ test('a concurrent close suppresses rerendering after the final save', async t =
   s.type('Changed');
   const finish = s.editor.finish('escape');
   const close = s.editor.finish('view-close');
+  s.environment.cards.displayTitle = () => assert.fail('A closing view does not render');
   gate.resolve();
   assert.equal(await finish, true);
   assert.equal(await close, true);

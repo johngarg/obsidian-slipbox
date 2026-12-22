@@ -21,6 +21,8 @@ initial public beta.
 
 ### Improved
 
+- Finishing an inline edit and handling delayed updates require fewer scans
+  of large card collections.
 - Expanded Desk piles load Markdown previews as cards come into view, giving
   focused cards and cards being filed priority.
 - Reuse card lookup maps within each index snapshot and avoid repeated Desk scans

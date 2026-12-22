@@ -28,6 +28,8 @@ initial public beta.
 
 - Finishing an inline edit and handling delayed updates require fewer scans
   of large card collections.
+- Moving a Desk pile keeps its cards mounted. Expanding, collapsing or cycling
+  it preserves other piles' previews and scroll positions in every pane.
 - Expanded Desk piles load Markdown previews as cards come into view, giving
   focused cards and cards being filed priority.
 - Filing checks now build backlinks and branch graphs only when publishing the

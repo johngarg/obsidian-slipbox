@@ -109,7 +109,7 @@ export default class SlipboxPlugin extends Plugin {
     });
     this.deskService = new DeskService({
       indexRuntime: this.indexRuntime,
-      refreshViews: () => this.refreshDeckViews(),
+      refreshViews: (reason) => this.refreshDeckViews(reason),
       notify: (message) => { new Notice(message); },
     });
     const cacheWaiter = new MetadataCacheWaiter<TFile>({

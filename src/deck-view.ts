@@ -203,7 +203,7 @@ interface CardActionTarget {
   readonly pileId?: string;
 }
 
-export type DeckRefreshReason = "full" | "index" | "ordering";
+export type DeckRefreshReason = "full" | "index" | "ordering" | "piles";
 
 export class DeckView extends ItemView {
   /**
@@ -1478,6 +1478,15 @@ export class DeckView extends ItemView {
   }
 
   async refresh(reason: DeckRefreshReason = "full"): Promise<void> {
+    if (reason === "piles") {
+      const patched = this.deskRenderer.updatePiles(this.viewedCardSession.snapshot?.path ?? null, () => {
+        if (this.filingSession.isActive || this.inlineEditor.isEditing || this.inlineEditor.isStarting) return false;
+        this.reconcileCardFocus();
+        return true;
+      });
+      if (patched) return;
+      reason = "full";
+    }
     const update = this.inlineEditor.onRefresh(reason);
     if (update === "defer") return;
     if (update === "metadata") {

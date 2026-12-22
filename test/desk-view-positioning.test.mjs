@@ -20,7 +20,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 // Real settings publication, Deck refresh, Desk rendering, and pointer handlers.
 // The fixture supplies the Deck pane shell, host services and browser measurements.
 async function subject(t, { orientation = 'horizontal', model = 'drawer', positions = [{ x: 400, y: 250 }, { x: -800, y: 200 }], expanded = false, hidden = false } = {}) {
-  const window = new Window(), doc = window.document, menus = [], frames = new Map();
+  const window = new Window(), doc = window.document, menus = [], frames = new Map(), renders = [];
   let frameId = 0;
   window.requestAnimationFrame = cb => { frames.set(++frameId, cb); return frameId; };
   window.cancelAnimationFrame = id => frames.delete(id);
@@ -34,7 +34,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     showAtMouseEvent() {}
   }
   const obsidian = new Proxy({ TFile, Menu, setIcon() {}, Notice: class {}, Component: class { load() {} unload() {} },
-    MarkdownRenderer: { async render(_app, body, el) { el.textContent = body; } } }, { get: (target, key) => target[key] ?? class {} });
+    MarkdownRenderer: { async render(_app, body, el, path) { renders.push(path); el.textContent = body; } } }, { get: (target, key) => target[key] ?? class {} });
     const exports = load(obsidian, { HTMLElement: window.HTMLElement, Element: window.Element, CSS: window.CSS });
   const { Plugin, DeckView, DeckViewport, DeskRenderer, DeskService, DEFAULT_SETTINGS } = exports;
   const files = ['A.md', 'B.md', 'C.md'].map(path => new TFile(path));
@@ -48,9 +48,9 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     cards: { color: () => null, displayTitle: file => file.basename, title: file => file.basename,
       async createAtDeskPosition(position) { created.push(plain(position)); } },
     bookmarks: { at: () => undefined }, deskCanvas: { hasActiveCanvas: () => false },
-    app: { workspace: { getLeavesOfType: () => views.map(view => ({ view })) }, metadataCache: {} },
+    app: { workspace: { getLeavesOfType: () => views.map(view => ({ view })) }, metadataCache: { getFileCache: () => ({ links: [] }) } },
   });
-  p.deskService = new DeskService({ indexRuntime: p.indexRuntime, refreshViews: () => p.refreshDeckViews(), notify: message => notices.push(message) });
+  p.deskService = new DeskService({ indexRuntime: p.indexRuntime, refreshViews: reason => p.refreshDeckViews(reason), notify: message => notices.push(message) });
   await p.deskService.replace({ piles: positions.map((position, i) => ({ id: `p${i}`, cards: [{cardRef: files[i].path, kind: 'filed'}], ...(position ? {position} : {}) })), expandedPileIds: expanded ? ['p0'] : [], unfiledPileId: null });
   async function addView(width = 1200, height = 800, pan = [37, -19]) {
     const content = doc.body.createDiv({cls:'view-content slipbox-deck-view'}), stage = content.createDiv({cls:'slipbox-deck-stage'}), space = stage.createDiv({cls:'slipbox-space'});
@@ -88,7 +88,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
   }
   const view=await addView();await tick();
   t.after(()=>{for(const v of views){v.deskRenderer.clear();v.cardDrag.dispose();}window.happyDOM.abort();});
-  return {p,view,views,window,menus,notices,created,addView,
+  return {p,view,views,window,menus,notices,created,addView,renders,
     pointer(target,type,x,y){target.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:7,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y}));},
     pile:(id='p0',v=view)=>[...v.spaceEl.querySelectorAll('.slipbox-desk-pile')].find(el=>el.dataset.pileId===id),
     frame:async()=>{const jobs=[...frames.values()];frames.clear();jobs.forEach(cb=>cb(1000));await tick();},
@@ -207,6 +207,90 @@ for(const orientation of ['horizontal','vertical']){
     assert.deepEqual(plain(s.p.deskService.snapshot.piles.find(p=>p.cards.some(c=>c.cardRef==='C.md')).position),{x:438,y:288});
   });
 }
+
+test('two panes keep unrelated previews and scroll through move, cycle, expansion and collapse', async t => {
+  const s = await subject(t);
+  const service = s.p.deskService;
+  const [a, b] = service.snapshot.piles;
+  await service.replace({ ...service.snapshot, piles: [
+    { ...a, cards: [...a.cards, { cardRef: 'C.md', kind: 'filed' }] }, b,
+  ] });
+  await s.addView(950, 710, [-80, 14]);
+  await tick();
+  const saved = s.views.map((v, i) => {
+    const body = s.pile('p1', v).querySelector('.slipbox-desk-card-preview');
+    body.scrollTop = 137 + i;
+    return { body, moved: s.pile('p0', v) };
+  });
+  const reads = [];
+  s.p.index.readBody = async file => { reads.push(file.path); return 'Card body'; };
+  s.renders.length = 0;
+  const checkOtherPile = () => s.views.forEach((v, i) => {
+    const body = s.pile('p1', v).querySelector('.slipbox-desk-card-preview');
+    assert.ok(body === saved[i].body);
+    assert.equal(body.scrollTop, 137 + i);
+    assert.equal(body.textContent, 'Card body');
+    assert.equal(v.deskRenderer.pilesAnchorEl.querySelectorAll(':scope > .slipbox-visually-hidden').length, 2);
+  });
+  s.window.document.elementsFromPoint = () => [s.view.stageEl];
+  const pile = s.pile();
+  const second = s.views[1];
+  second.inlineEditor.isEditing = true;
+  second.inlineEditor.onRefresh = () => assert.fail('moving a pile interrupted editing');
+  s.pointer(pile, 'pointerdown', 20, 20);
+  await tick();
+  s.pointer(pile, 'pointermove', 34, 27);
+  s.pointer(pile, 'pointerup', 34, 27);
+  await tick();
+  s.views.forEach((v, i) => {
+    const moved = s.pile('p0', v);
+    assert.ok(moved === saved[i].moved);
+    assert.equal(moved.style.getPropertyValue('--slipbox-pile-x'), '414px');
+    assert.equal(moved.style.getPropertyValue('--slipbox-pile-y'), '257px');
+    assert.equal(moved.style.translate, '');
+  });
+  checkOtherPile();
+  assert.deepEqual(reads, []);
+  assert.deepEqual(s.renders, []);
+
+  second.inlineEditor = idleInlineEditor();
+  pile.querySelector('.slipbox-desk-pile-cycle.is-next').click();
+  await tick();
+  for (const v of s.views) {
+    assert.equal(s.pile('p0', v).querySelector('.slipbox-desk-card').dataset.cardRef, 'C.md');
+    assert.equal(v.cardFocus.path, 'C.md');
+  }
+  checkOtherPile();
+  assert.deepEqual(s.renders, ['C.md', 'C.md']);
+  await service.setPileExpanded('p0', true);
+  await tick();
+  for (const v of s.views) {
+    assert.equal(s.pile('p0', v).querySelectorAll('.slipbox-desk-card').length, 2);
+    v.cardFocus = { surface: 'desk', path: 'A.md', pileId: 'p0' };
+  }
+  checkOtherPile();
+  s.pile().querySelector('[data-card-ref="A.md"]').focus();
+  await service.setPileExpanded('p0', false);
+  await tick();
+  checkOtherPile();
+  assert.ok(s.window.document.activeElement === s.pile());
+  for (const v of s.views) {
+    const collapsed = s.pile('p0', v);
+    assert.equal(collapsed.getAttribute('aria-expanded'), 'false');
+    assert.equal(collapsed.querySelector('.is-card-focused').dataset.cardRef, 'C.md');
+    assert.equal(v.cardFocus.path, 'C.md');
+    v.installMeasurements();
+    const bounds = collapsed.getBoundingClientRect();
+    s.window.document.elementsFromPoint = () => [collapsed, v.stageEl];
+    const drop = v.deskRenderer.pileDropState('p1', bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2, s.pile('p1', v), { x: 0, y: 0 });
+    assert.equal(drop.piles.length, 1);
+    assert.equal(drop.piles[0].id, 'p0');
+  }
+  assert.ok(!reads.includes('B.md'));
+  assert.ok(!s.renders.includes('B.md'));
+  t.diagnostic('Two panes, zero reads or renders on move, zero unrelated reads or renders across all four changes');
+});
 
 function coordinates(s,view=s.view){
   const root=s.window.getComputedStyle(view.deskRenderer.pilesAnchorEl);

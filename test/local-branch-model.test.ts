@@ -140,7 +140,9 @@ describe("local branch model", () => {
       assert.ok(position(active.path) - position(source.path) + layout.nodeRadius < 900 / 2,
         "the full parent circle fits above or before the centred selection");
       assert.equal(items.reduce((n, item) => n + (item.kind === "node" ? 1 : item.count), 0), allCards.length);
-      assert.equal(layout.labels.get(higher.connection!)?.text, "the supplement");
+      const label = layout.labels.get(higher.connection!)!;
+      assert.equal(label.text, placement === "left" ? "the sup..." : "the supplement");
+      assert.equal(label.fullText, "the supplement");
     }
   });
 

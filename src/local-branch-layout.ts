@@ -1,6 +1,7 @@
 import {
   branchLinks,
   spaceBranchLabels,
+  strandSpacing,
   type BranchEdgeLabel,
   type BranchLink,
 } from "./local-branch-labels.js";
@@ -58,7 +59,6 @@ export interface LocalBranchLayoutOptions {
 const NODE_RADIUS = 19;
 const HORIZONTAL_NODE_GAP = 19.2;
 const SLOT_WIDTH = NODE_RADIUS * 2 + HORIZONTAL_NODE_GAP;
-const ROW_HEIGHT = NODE_RADIUS * 2 + 12;
 const PADDING_X = 30;
 const PADDING_Y = 26;
 
@@ -68,6 +68,7 @@ export function layoutLocalBranchModel(
   options: LocalBranchLayoutOptions,
 ): LocalBranchLayout {
   const viewportWidth = Math.max(240, Math.min(900, options.strandExtent));
+  const rowHeight = strandSpacing(options.placement === "left");
   const budget = Math.max(
     3,
     Math.floor((viewportWidth - PADDING_X * 2) / SLOT_WIDTH),
@@ -95,7 +96,7 @@ export function layoutLocalBranchModel(
     if (strand === undefined) {
       throw new Error("Branch layout lost its source strand");
     }
-    const y = PADDING_Y + NODE_RADIUS + rowIndex * ROW_HEIGHT;
+    const y = PADDING_Y + NODE_RADIUS + rowIndex * rowHeight;
     const rowWidth = Math.max(1, items.length) * SLOT_WIDTH;
     let startX = expanded
       ? PADDING_X + SLOT_WIDTH / 2
@@ -131,7 +132,7 @@ export function layoutLocalBranchModel(
   const links = branchLinks(strands, model.relationships);
   const spaced = spaceBranchLabels(strands, links, contentWidth, options.placement === "left");
   const crossExtent = PADDING_Y * 2 + NODE_RADIUS * 2 +
-    Math.max(0, strands.length - 1) * ROW_HEIGHT + spaced.extra;
+    Math.max(0, strands.length - 1) * rowHeight + spaced.extra;
   if (options.placement === "left") {
     for (const [edge, label] of spaced.labels) {
       spaced.labels.set(edge, { ...label, x: crossExtent - label.y, y: label.x });

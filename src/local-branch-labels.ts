@@ -10,19 +10,38 @@ export interface BranchEdgeLabel {
 }
 
 export const LABEL_HEIGHT = 18;
-const MAX_CHARACTERS = 14;
+const COLUMN_LABEL_WIDTH = 82;
+const ROW_LABEL_WIDTH = 106;
 const LABEL_GAP = 6;
 // Leave room for the widest gap button (27 px either side) and diagonal stubs.
 const STRAND_CLEARANCE = 34;
 
-function measureLabel(fullText: string) {
-  const characters = Array.from(fullText);
-  const visible = characters.length > MAX_CHARACTERS
-    ? [...characters.slice(0, MAX_CHARACTERS - 1), "…"]
-    : characters;
+/** Each pair of strands reserves one label slot, including inserted branches. */
+export function strandSpacing(left: boolean): number {
+  return STRAND_CLEARANCE * 2 + (left ? COLUMN_LABEL_WIDTH : LABEL_HEIGHT);
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const SUFFIX = "...";
+const ASCII_WIDTH = 7;
+
+function measureLabel(fullText: string, limit: number) {
   // The graph uses 10 px monospace. Allow for wider glyphs without measuring the DOM.
-  const width = visible.reduce((size, char) => size + (char.charCodeAt(0) < 128 ? 7 : 11), 8);
-  return { text: visible.join(""), fullText, width: Math.max(18, width) };
+  const suffixWidth = SUFFIX.length * ASCII_WIDTH;
+  let width = 8;
+  let prefixWidth = width;
+  let end = 0;
+  for (const { segment, index } of graphemes.segment(fullText)) {
+    width += segment.length === 1 && segment.charCodeAt(0) < 128 ? ASCII_WIDTH : 11;
+    if (width > limit) {
+      return { text: fullText.slice(0, end).trimEnd() + SUFFIX, fullText, width: prefixWidth + suffixWidth };
+    }
+    if (width + suffixWidth <= limit) {
+      end = index + segment.length;
+      prefixWidth = width;
+    }
+  }
+  return { text: fullText, fullText, width: Math.max(18, width) };
 }
 
 export interface BranchLink {
@@ -31,8 +50,7 @@ export interface BranchLink {
   readonly toId: string;
 }
 
-// The same file can appear in the higher and current strands. Both the label
-// and its line must use the endpoints in the specified strands.
+// Both the label and its line must use the endpoints in the specified strands.
 export function branchLinks(
   strands: readonly LocalBranchLayoutStrand[],
   relationships: readonly LocalBranchRelationship[],
@@ -72,32 +90,36 @@ export function spaceBranchLabels(
     }
     return [strand.id, { row, positions }];
   }));
+  // Reserve the same rectangle for collision checks even when the name is short.
+  const labelWidth = left ? COLUMN_LABEL_WIDTH : ROW_LABEL_WIDTH;
+  const thickness = left ? labelWidth : LABEL_HEIGHT;
+  const half = (left ? LABEL_HEIGHT : labelWidth) / 2;
   const pending = edges.flatMap(({ edge, fromId, toId }) => {
     const from = rows.get(fromId);
     const to = rows.get(toId);
     const a = from?.positions.get(edge.fromPath);
     const b = to?.positions.get(edge.toPath);
     if (!from || !to || a === undefined || b === undefined || edge.label === undefined) return [];
-    const label = measureLabel(edge.label);
-    const half = (left ? LABEL_HEIGHT : label.width) / 2;
+    const label = measureLabel(edge.label, labelWidth);
     const x = Math.max(half + 2, Math.min(extent - half - 2, (a + b) / 2));
     // Two links on the same strand must not share a segment of their detours.
     const same = from.row === to.row;
     const start = same ? Math.min(x - half, a, b) : x - half;
     const end = same ? Math.max(x + half, a, b) : x + half;
-    return [{ edge, label, x, start, end, row: Math.max(from.row, to.row) }];
+    // A detour on the first strand can use the space before the second.
+    const row = same && from.row === 0 && strands.length > 1 ? 1 : Math.max(from.row, to.row);
+    return [{ edge, label, x, start, end, row }];
   });
-  type Lane = { end: number; thickness: number; items: typeof pending };
+  type Lane = { end: number; items: typeof pending };
   const lanes = strands.map((): Lane[] => []);
   for (const item of pending.sort((a, b) => a.start - b.start)) {
     const band = lanes[item.row]!;
     let lane = band.find((candidate) => candidate.end + LABEL_GAP <= item.start);
     if (!lane) {
-      lane = { end: 0, thickness: 0, items: [] };
+      lane = { end: 0, items: [] };
       band.push(lane);
     }
     lane.end = item.end;
-    lane.thickness = Math.max(lane.thickness, left ? item.label.width : LABEL_HEIGHT);
     lane.items.push(item);
   }
 
@@ -110,9 +132,9 @@ export function spaceBranchLabels(
       let y = previous ? previous.y + extra + STRAND_CLEARANCE : left ? 6 : 26;
       for (const lane of band) {
         for (const { edge, label, x } of lane.items) {
-          labels.set(edge, { ...label, x, y: y + lane.thickness / 2 });
+          labels.set(edge, { ...label, x, y: y + thickness / 2 });
         }
-        y += lane.thickness + LABEL_GAP;
+        y += thickness + LABEL_GAP;
       }
       extra = y - LABEL_GAP + STRAND_CLEARANCE - strand.y;
     }

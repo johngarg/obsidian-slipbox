@@ -372,7 +372,11 @@ describe("local Branch View controller", () => {
       const graph = subject.space.querySelector("svg.slipbox-local-branch-graph")!;
       const labels = Array.from(graph.querySelectorAll(".slipbox-local-branch-edge-label text"));
       assert.equal(labels.length, 3);
-      assert.ok(labels.some((label) => label.textContent === "the supplement"));
+      assert.ok(labels.some((label) =>
+        label.textContent === (placement === "left" ? "the sup..." : "the supplement")
+      ));
+      assert.ok(labels.some((label) => label.textContent?.endsWith("...")));
+      assert.ok(graph.querySelectorAll(".slipbox-local-branch-edge-label tspan").length === 0);
       const routes = Array.from(graph.querySelectorAll("polyline.is-explicit"));
       assert.equal(routes.length, 3);
       const axis = placement === "left" ? 0 : 1;

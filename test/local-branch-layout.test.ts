@@ -99,9 +99,45 @@ describe("local branch layout", () => {
     );
 
     assert.equal(targetNode?.x, nextNode?.x);
-    assert.equal((targetNode?.y ?? 0) - (nextNode?.y ?? 0), 50);
+    assert.equal((targetNode?.y ?? 0) - (nextNode?.y ?? 0), 86);
     assert.equal(result.nodeRadius, 19);
   });
+
+  for (const placement of ["left", "below"] as const) {
+    test(`keeps branches fixed and shortens only the visible label when ${placement}`, () => {
+      const left = placement === "left";
+      const limit = left ? 10 : 14;
+      const cases = [
+        ["A", "A"],
+        ["x".repeat(limit), "x".repeat(limit)],
+        ["x".repeat(limit + 1), "x".repeat(limit - 3) + "..."],
+        ["界".repeat(20), "界".repeat(left ? 4 : 7) + "..."],
+      ] as const;
+      for (const [label, expected] of cases) {
+        const connection = { fromPath: "5.md", toPath: "20.md", kind: "explicit" as const, label };
+        const departure = {
+          ...model.strands[0]!, id: "departure", role: "departure" as const,
+          nodes: fixtureNodes([node(20)]), selectedPath: "20.md",
+        };
+        const layout = layoutLocalBranchModel({
+          ...model,
+          strands: [model.strands[0]!, { ...departure, connection }, {
+            ...departure, id: "inserted", nodes: fixtureNodes([node(21)]), selectedPath: "21.md",
+            connection: { fromPath: "5.md", toPath: "21.md", kind: "inferred" },
+          }],
+        }, { strandExtent: 840, placement });
+        const cross = left ? "x" : "y";
+        const [first, second, third] = layout.strands.map((row) => row.items[0]![cross]);
+        const visible = layout.labels.get(connection)!;
+        assert.equal(Math.abs(first! - second!), left ? 150 : 86);
+        assert.equal(Math.abs(second! - third!), left ? 150 : 86);
+        assert.equal(visible[cross], (first! + second!) / 2);
+        assert.equal(visible.text, expected);
+        assert.equal(visible.fullText, label);
+        assert.ok(visible.width <= (left ? 82 : 106));
+      }
+    });
+  }
 
   test("keeps a promoted current strand aligned with its higher source", () => {
     const higherNodes = Array.from({ length: 9 }, (_, index) => node(index));
@@ -281,14 +317,14 @@ test("left placement transposes strand positions and grows columns leftward", ()
   const branched = { ...model, strands: [...model.strands, { ...model.strands[0]!, id: "departure", role: "departure" as const }] };
   const below = layoutLocalBranchModel(branched, { strandExtent: 640 });
   const left = layoutLocalBranchModel(branched, { strandExtent: 640, placement: "left" });
-  assert.equal(left.contentWidth, below.height);
+  assert.equal(left.contentWidth - below.height, 150 - 86);
   assert.equal(left.height, below.contentWidth);
   assert.equal(left.nodeRadius, below.nodeRadius);
   for (let row = 0; row < below.strands.length; row++) {
     const source = below.strands[row]!;
     const target = left.strands[row]!;
     source.items.forEach((item, index) => {
-      assert.equal(target.items[index]?.x, below.height - item.y);
+      assert.equal(target.items[index]?.x, left.contentWidth - (item.y + row * (150 - 86)));
       assert.equal(target.items[index]?.y, item.x);
     });
   }

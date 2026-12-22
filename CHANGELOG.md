@@ -14,6 +14,8 @@ initial public beta.
 - Viewed cards preserve Markdown postprocessor interactions and updates, and
   display rendered text while images and other asynchronous content load.
 - Viewed cards retain their saved scroll position while asynchronous content loads.
+- Card headers and the Deck map reflect color and title changes made elsewhere
+  during an inline edit as soon as editing ends.
 
 ### Improved
 

@@ -60,7 +60,7 @@ function subject(t) {
     const owner = { finishInlineEditing: reason => editor.finish(reason) };
     const environment = {
       index,
-      cards: { title: f => f.path },
+      cards: { title: f => f.path, displayTitle: f => f.path, color: () => null },
       registry,
       settings: () => settings,
       desk: () => ({ piles: [], expandedPileIds: [], unfiledPileId: null }),

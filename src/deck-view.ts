@@ -2722,6 +2722,7 @@ export class DeckView extends ItemView {
   }
 
   private attachBrowsingEvents(stage: HTMLElement): void {
+    const reducedMotion = this.contentEl.win.matchMedia("(prefers-reduced-motion: reduce)");
     stage.addEventListener(
       "wheel",
       (event) => {
@@ -2741,10 +2742,11 @@ export class DeckView extends ItemView {
         if (this.wheelGestureTimer !== null) this.contentEl.win.clearTimeout(this.wheelGestureTimer);
         this.wheelGestureTimer = this.contentEl.win.setTimeout(() => {
           this.resetWheelGesture();
+          if (this.drawerTransition.followingWheel) this.beginDrawerTransition();
           this.queueRenderWindowRefresh();
         }, DECK_WHEEL_GESTURE_IDLE_MS);
         if (result.delta === 0) return;
-        void this.inlineEditor.runAfter("deck-wheel", () => this.moveViewportByPixels(result.delta));
+        void this.inlineEditor.runAfter("deck-wheel", () => this.moveViewportByPixels(result.delta, reducedMotion.matches));
       },
       { passive: false },
     );
@@ -2847,7 +2849,7 @@ export class DeckView extends ItemView {
     this.spaceEl?.removeClass("is-recentering");
   }
 
-  private moveViewportByPixels(deltaPixels: number): void {
+  private moveViewportByPixels(deltaPixels: number, reducedMotion = false): void {
     this.cancelViewportCentering();
     this.drawerTransition.cancelPan();
     if (this.deckViewport.anchorPath === null) {
@@ -2861,14 +2863,19 @@ export class DeckView extends ItemView {
     const cards = this.plugin.index.snapshot.filed;
     const previousPosition = this.deckViewport.position(cards);
     const nextPosition = previousPosition + deltaPixels / step;
+    const drawer = this.plugin.settings.deckStackModel === "drawer";
+    if (drawer && reducedMotion && this.drawerTransition.followingWheel) this.drawerTransition.reset();
+    if (drawer && !reducedMotion && this.wheelGestureTimer !== null && !this.drawerTransition.followingWheel) {
+      this.drawerTransition.startWheel(previousPosition,
+        this.plugin.index.filedIndexForPath(this.deckViewport.anchorPath));
+    }
     const previousAnchor = this.deckViewport.anchorPath;
     const changed = this.deckViewport.panTo(nextPosition, cards);
-    if (this.plugin.settings.deckStackModel === "drawer") {
+    if (drawer) {
       this.drawerTransition.scrollBy(
         (this.deckViewport.position(cards) - previousPosition) * step,
       );
     }
-    if (changed) this.beginDrawerTransition();
     this.followViewportAnchor(previousAnchor);
     this.deckFrames.request(changed);
   }
@@ -3351,10 +3358,11 @@ export class DeckView extends ItemView {
     const anchorCenterY = deckAnchorCenterY(stageHeight, height, settings.deckOrientation, mode);
     const horizontalMode = this.deckViewport.horizontalPositionModeOverride ?? "centered";
     const anchorCenterX = deckAnchorCenterX(stageWidth, width, settings.deckOrientation, horizontalMode);
+    const anchorIndex = this.plugin.index.filedIndexForPath(this.deckViewport.anchorPath);
+    const viewportPosition = this.deckViewport.position(this.plugin.index.snapshot.filed);
     return {
-      cardWidth: width, cardHeight: height,
-      anchorIndex: this.plugin.index.filedIndexForPath(this.deckViewport.anchorPath),
-      viewportPosition: this.deckViewport.position(this.plugin.index.snapshot.filed),
+      cardWidth: width, cardHeight: height, anchorIndex, viewportPosition,
+      gapPosition: this.drawerTransition.gapPosition(viewportPosition, anchorIndex),
       spread: settings.cardSpread, model: settings.deckStackModel,
       orientation: settings.deckOrientation, splay: settings.cardSplay,
       fadeStrength: settings.cardFadeStrength,

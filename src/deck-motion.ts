@@ -160,6 +160,8 @@ export function activeIndexForViewport(
  * anchored to a separately selected card during discrete keyboard navigation.
  */
 export interface CardMotionOptions {
+  /** During a Drawer wheel gesture the reading gap can straddle two cards. */
+  readonly gapPosition?: number;
   readonly cardIndex: number;
   readonly anchorIndex: number;
   readonly viewportPosition: number;
@@ -174,6 +176,10 @@ export interface CardMotionOptions {
 
 export const DRAWER_GAP = 12;
 
+export function drawerGapFraction(index: number, gapPosition: number): number {
+  return Math.min(1, Math.max(0, index - gapPosition));
+}
+
 export function cardJitter(index: number, salt: number): number {
   const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453;
   return (value - Math.floor(value)) * 2 - 1;
@@ -187,7 +193,8 @@ export function cardMotionStyle(options: CardMotionOptions): CardMotionStyle {
   const isActive = d === 0;
   const distance = Math.abs(d);
   const along = (cardIndex - viewportPosition) * step +
-    (model === "drawer" && d > 0 ? extent + DRAWER_GAP - step : 0);
+    (model === "drawer" ? (extent + DRAWER_GAP - step) *
+      drawerGapFraction(cardIndex, options.gapPosition ?? anchorIndex) : 0);
   const distanceScale = Math.max(0.86, 1 - distance * 0.035);
   const fadeRate = model === "drawer" ? 0.08 : 0.13;
   const minimumOpacity = model === "drawer" ? 0.45 : 0.42;

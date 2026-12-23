@@ -95,3 +95,24 @@ test("render-window inversion includes every interpolated footprint through pan 
     }
   }
 });
+
+test("a partially transferred Drawer gap keeps every intersecting card mounted", () => {
+  for (const orientation of ["vertical", "horizontal"] as const) {
+    for (const spread of [0.1, 0.58]) {
+      for (const panOffset of [-750, 0, 750]) {
+        for (const gapPosition of [399.51, 399.95, 400.05, 400.51]) {
+          const g = { ...geometry, spread, orientation, panOffset, gapPosition, viewportPosition: gapPosition };
+          const mounted = new Set(deckRenderedIndices(1000, g));
+          assert.ok(mounted.size < 60);
+          for (let cardIndex = 350; cardIndex < 450; cardIndex++) {
+            const options = { ...g, cardIndex };
+            const pose = cardMotionStyle(options);
+            const center = g.anchorCoordinate + g.panOffset + pose.along;
+            const half = cardFootprint(options, pose);
+            if (center + half >= 0 && center - half <= g.paneExtent) assert.ok(mounted.has(cardIndex));
+          }
+        }
+      }
+    }
+  }
+});

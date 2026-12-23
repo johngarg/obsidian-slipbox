@@ -9,11 +9,15 @@ The scrolling changes have three independent responsibilities:
 - Cache the current anchor index for an immutable filed-card snapshot. Hold the
   snapshot weakly and resolve again when its identity or the anchor path changes.
 
-These changes preserve the wheel distance, anchor hysteresis, card dimensions,
-180 ms Drawer reading-gap transition, and Fan paint containment/surface caching.
-Wheel displacement translates cached transition poses directly so repeated
-anchor changes cannot restart easing for the gesture itself. Keyboard and click
-navigation retain their existing animated positioning.
+For example, scroll halfway from card 4 to card 5 in Drawer. The space for
+reading moves halfway to card 5 while card 4 still owns the selection. Reverse
+the gesture and the space follows it back. Pause for 180 ms and the gap settles
+on the selected card over 180 ms. Repeated inputs no longer start an animation
+at every change of selection. Reduced motion keeps the gap on the selected card.
+
+Both the visible cards and their positions use the same fractional gap. Wheel
+distance, anchor hysteresis, card dimensions, keyboard and click animations,
+and Fan paint containment and surface caching are unchanged.
 
 Vertical wheel routing keeps a gesture with the Deck after browsing starts,
 including reversals, selection changes, and retargeting to the new anchor body.

@@ -13,6 +13,7 @@ initial public beta.
 - Branch View keeps inserted branches close to their parent and draws links
   between cards on the main strand around the outside. Long labels end in
   `...` without changing the spacing. Hover for the full name with tooltips enabled.
+- The Drawer reading gap follows continuous scrolling and settles when you pause.
 - Filing now shows the updated position or duplicate address when another card
   arrives during confirmation.
 - Task checkboxes in Deck cards, Desk previews and viewed cards are read-only,

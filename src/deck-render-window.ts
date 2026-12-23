@@ -1,5 +1,5 @@
 import { deckAxis } from "./deck-axis.js";
-import { DRAWER_GAP, type CardMotionStyle, type DeckGeometry } from "./deck-motion.js";
+import { DRAWER_GAP, drawerGapFraction, type CardMotionStyle, type DeckGeometry } from "./deck-motion.js";
 import type { DeckRenderWindow } from "./deck-viewport.js";
 
 export interface DeckRenderTransition {
@@ -13,6 +13,12 @@ export interface DeckRenderTransition {
 export interface DeckMotionOrigin {
   readonly geometry: DeckGeometry;
   readonly weight: number;
+}
+
+// A fractional gap changes just one card between the two linear sections.
+function gapBoundaries(geometry: DeckGeometry): number[] {
+  const position = geometry.gapPosition ?? geometry.anchorIndex;
+  return [Math.floor(position) + 1, Math.ceil(position) + 1];
 }
 
 /** Invert each linear half of the stack; cost does not depend on vault size. */
@@ -32,15 +38,16 @@ export function deckRenderedIndices(count: number, geometry: DeckGeometry, trans
   const sourcePosition = origins.reduce((position, origin) => position + origin.geometry.viewportPosition * origin.weight, 0);
   const position = sourcePosition + (geometry.viewportPosition - sourcePosition) * progress;
   const boundaries = geometry.model === "drawer"
-    ? [...new Set([0, ...origins.map((origin) => origin.geometry.anchorIndex + 1), geometry.anchorIndex + 1, count])].sort((a, b) => a - b)
+    ? [...new Set([0, ...origins.flatMap(origin => gapBoundaries(origin.geometry)), ...gapBoundaries(geometry), count])].sort((a, b) => a - b)
     : [0, count];
   const indices = new Set<number>([geometry.anchorIndex]);
   for (let range = 0; range < boundaries.length - 1; range++) {
     const first = boundaries[range] ?? 0;
     const last = (boundaries[range + 1] ?? count) - 1;
     const gapSize = geometry.model === "drawer" ? extent + DRAWER_GAP - step : 0;
-    const fromGap = origins.reduce((gap, origin) => gap + (first > origin.geometry.anchorIndex ? gapSize * origin.weight : 0), 0);
-    const toGap = first > geometry.anchorIndex ? gapSize : 0;
+    const fromGap = origins.reduce((gap, { geometry: from, weight }) =>
+      gap + drawerGapFraction(first, from.gapPosition ?? from.anchorIndex) * gapSize * weight, 0);
+    const toGap = drawerGapFraction(first, geometry.gapPosition ?? geometry.anchorIndex) * gapSize;
     const gap = fromGap + (toGap - fromGap) * progress;
     const low = Math.max(first, Math.ceil(position + (-half - origin - gap) / step) - 2);
     const high = Math.min(last, Math.floor(position + (geometry.paneExtent + half - origin - gap) / step) + 2);

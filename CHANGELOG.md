@@ -8,6 +8,7 @@ initial public beta.
 
 ### Fixed
 
+- Opening a large Desk pile measures the buttons near the visible cards first.
 - Branch View shows each note once, marks the active card on its own strand,
   and keeps the link to the higher strand visible when space permits.
 - Branch View keeps inserted branches close to their parent and draws links

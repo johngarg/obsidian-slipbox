@@ -99,6 +99,7 @@ function fixture(t, count, { observe = true, render } = {}) {
   });
   return { window, desk, view, pile, deskService, index, reads, rendered, components,
     get observer() { return observers.at(-1); },
+    get headers() { return observers.at(-2); },
     get peak() { return peak; },
     async draw(expanded = true, filing = null, viewed = null) {
       desk.clear();
@@ -109,6 +110,55 @@ function fixture(t, count, { observe = true, render } = {}) {
     }
   };
 }
+
+test('visible Desk headers batch measurements, respond to resizing and release old cards', async t => {
+  const s = fixture(t, 12);
+  const frames = new Map();
+  let id = 0;
+  s.window.requestAnimationFrame = callback => { frames.set(++id, callback); return id; };
+  s.window.cancelAnimationFrame = key => frames.delete(key);
+  const flush = () => {
+    const jobs = [...frames.values()];
+    frames.clear();
+    jobs.forEach(fn => fn(0));
+  };
+  const cards = await s.draw(), targets = cards.slice(1, 4);
+  const controllers = targets.map(card => s.desk.cardHeaderButtonControllers.get(pathOf(card)));
+  let width = 28, measurements = 0;
+  for (const ctrl of controllers) {
+    const el = ctrl.options.container;
+    Object.defineProperty(el, 'clientWidth', { get: () => width });
+    for (const button of el.querySelectorAll('button')) {
+      Object.defineProperty(button, 'offsetWidth', { get() { measurements++; return 22; } });
+    }
+  }
+  s.headers.report(targets);
+  flush();
+  assert.ok(measurements > 0);
+  for (const ctrl of controllers) {
+    assert.equal(ctrl.moreButton.hidden, false);
+    assert.ok(ctrl.overflowed.length > 0);
+    ctrl.scheduleLayout();
+  }
+  const first = measurements;
+  flush();
+  assert.equal(measurements, first);
+  width = 300;
+  controllers.forEach(ctrl => ctrl.scheduleLayout());
+  assert.equal(frames.size, 1);
+  flush();
+  for (const ctrl of controllers) {
+    assert.equal(ctrl.moreButton.hidden, true);
+    assert.equal(ctrl.overflowed.length, 0);
+    assert.ok(ctrl.rendered.every(({button}) => !button.hidden));
+  }
+  const observer = s.headers;
+  await s.deskService.setPileExpanded(s.pile.id, false);
+  assert.ok(s.desk.updatePiles(null, () => true));
+  observer.report(targets);
+  assert.ok(controllers.every(ctrl => !ctrl.active));
+  assert.equal(observer.targets.size, 0);
+});
 
 test('collapsing a pile cancels its pending and observed previews without restarting the queue', async t => {
   const s = fixture(t, 12);
@@ -135,6 +185,14 @@ test('1,000 shells defer Markdown, follow the viewport and retain keyboard and d
   const cards = await s.draw(), last = cards.at(-1), first = cards[0];
   assert.equal(cards.length, 1000);
   assert.equal(s.observer.targets.size, 1000);
+  assert.equal(s.headers.targets.size, 1000);
+  const controllers = s.desk.cardHeaderButtonControllers;
+  const active = () => [...controllers.values()].filter(c => c.active).length;
+  assert.equal(active(), 0);
+  s.headers.report(cards.slice(495, 501));
+  assert.equal(active(), 6);
+  s.headers.report(cards.slice(495, 501), false);
+  assert.equal(active(), 0);
   assert.equal(s.reads.length, 0);
   s.observer.report(cards.slice(495, 501));
   assert.equal(s.reads.length, 4);
@@ -148,6 +206,8 @@ test('1,000 shells defer Markdown, follow the viewport and retain keyboard and d
   s.view.moveFocusWithinPile(-1);
   assert.equal(s.view.cardFocus.path, pathOf(last));
   assert.equal(last.tabIndex, 0);
+  assert.equal(controllers.get(pathOf(last)).active, true);
+  assert.equal(active(), 1);
   last.focus();
   assert.equal(s.window.document.activeElement, last);
   assert.ok(last.classList.contains('is-card-focused'));

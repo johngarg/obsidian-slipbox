@@ -106,6 +106,9 @@ export class DeskRenderer {
   private readonly unpositionedPiles = new Map<string, HTMLElement>();
   private workspaceEl: HTMLElement | null = null;
   private renderedState: DeskState | null = null;
+  private headerObserver: IntersectionObserver | null = null;
+  private readonly nearbyHeaders = new Set<string>();
+  private priorityHeader: string | null = null;
   private readonly cardHeaderButtonControllers = new Map<string, CardHeaderButtonController>();
   private filingEditor: InlineFilingEditorElements | null = null;
   private suppressClickUntil = 0;
@@ -146,6 +149,10 @@ export class DeskRenderer {
   }
 
   clear(): void {
+    this.headerObserver?.disconnect();
+    this.headerObserver = null;
+    this.nearbyHeaders.clear();
+    this.priorityHeader = null;
     this.renderedState = null;
     for (const controller of this.cardHeaderButtonControllers.values()) {
       controller.disconnect();
@@ -190,6 +197,12 @@ export class DeskRenderer {
   }
 
   prioritizePreview(path: string): void {
+    const previous = this.priorityHeader;
+    if (previous && previous !== path && !this.nearbyHeaders.has(previous)) {
+      this.cardHeaderButtonControllers.get(previous)?.disconnect();
+    }
+    this.priorityHeader = path;
+    this.cardHeaderButtonControllers.get(path)?.activate();
     this.previews.prioritize(path);
   }
 
@@ -241,6 +254,21 @@ export class DeskRenderer {
       return;
     }
 
+    const Observer = stage.ownerDocument.defaultView?.IntersectionObserver;
+    if (Observer) {
+      this.headerObserver = new Observer(entries => {
+        for (const { target, isIntersecting } of entries) {
+          const path = target.getAttribute("data-card-ref");
+          const pile = target.getAttribute("data-pile-id");
+          if (!path || !pile || !piles.contains(target)) continue;
+          const header = this.cardHeaderButtonControllers.get(path);
+          if (isIntersecting) this.nearbyHeaders.add(path);
+          else this.nearbyHeaders.delete(path);
+          if (isIntersecting || this.actions.isDeskCardFocused(path, pile)) header?.activate();
+          else header?.disconnect();
+        }
+      }, { root: stage, rootMargin: "0px 400px" });
+    }
     this.previews.observe(stage);
     state.piles.forEach((pile, pileIndex) => {
       this.renderPile(
@@ -320,6 +348,9 @@ export class DeskRenderer {
     element.querySelectorAll<HTMLElement>(".slipbox-desk-card").forEach((card) => {
       const path = card.dataset.cardRef;
       if (!path) return;
+      this.headerObserver?.unobserve(card);
+      this.nearbyHeaders.delete(path);
+      if (this.priorityHeader === path) this.priorityHeader = null;
       this.cardHeaderButtonControllers.get(path)?.disconnect();
       this.cardHeaderButtonControllers.delete(path);
       this.previews.remove(path);
@@ -757,6 +788,7 @@ export class DeskRenderer {
       });
       this.cardHeaderButtonControllers.set(card.cardRef, renderCardHeaderButtons({
         container: controls,
+        deferLayout: expanded && !isFocused && this.headerObserver !== null,
         context: {
           surface: "desk",
           viewedReturnSurface: null,
@@ -774,6 +806,9 @@ export class DeskRenderer {
         run: (action) =>
           this.actions.runCardAction(action, card.cardRef, pile.id),
       }));
+      if (isFocused) this.priorityHeader = card.cardRef;
+      if (expanded && this.headerObserver) this.headerObserver.observe(miniature);
+      else this.nearbyHeaders.add(card.cardRef);
     }
 
     if (isViewed) {

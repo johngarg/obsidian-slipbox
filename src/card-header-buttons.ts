@@ -19,6 +19,7 @@ import type {
 
 export interface CardHeaderButtonRenderOptions {
   readonly container: HTMLElement;
+  readonly deferLayout?: boolean;
   readonly context: CardHeaderActionContext;
   readonly settings: CardHeaderButtonSettings;
   readonly buttonClass: string;
@@ -35,9 +36,15 @@ interface RenderedAction {
 export class CardHeaderButtonController {
   private readonly rendered: readonly RenderedAction[];
   private readonly moreButton: HTMLButtonElement;
-  private readonly observer: ResizeObserver | null;
+  private static readonly batches = new WeakMap<Window, {
+    pending: Set<CardHeaderButtonController>;
+    frame: number;
+  }>();
+  private observer: ResizeObserver | null = null;
+  private active = false;
+  private lastWidth = -1;
+  private parentWidth = -1;
   private overflowed: readonly RenderedAction[] = [];
-  private frame: number | null = null;
 
   constructor(private readonly options: CardHeaderButtonRenderOptions) {
     options.container.addClass("is-awaiting-layout");
@@ -49,26 +56,32 @@ export class CardHeaderButtonController {
       button: this.renderButton(presentation),
     }));
     this.moreButton = this.renderMoreButton();
-    const ownerWindow = options.container.ownerDocument.defaultView;
-    if (ownerWindow === null) {
-      throw new Error("Card-header controls require an attached document");
-    }
-    const Observer = getResizeObserver(ownerWindow);
-    this.observer = Observer === null ? null : new Observer(() => this.scheduleLayout());
-    this.observer?.observe(options.container);
-    const parent = options.container.parentElement;
-    if (parent !== null) {
-      this.observer?.observe(parent);
+    if (!options.deferLayout) this.activate();
+  }
+
+  activate(): void {
+    if (this.active) return;
+    this.active = true;
+    const { container } = this.options;
+    const Observer = getResizeObserver(container.win);
+    if (Observer !== null) {
+      this.observer = new Observer(() => this.scheduleLayout());
+      this.observer.observe(container);
+      if (container.parentElement) this.observer.observe(container.parentElement);
     }
     this.scheduleLayout();
   }
 
   disconnect(): void {
+    this.active = false;
     this.observer?.disconnect();
-    if (this.frame !== null) {
-      this.options.container.win.cancelAnimationFrame(this.frame);
+    this.observer = null;
+    const win = this.options.container.win;
+    const batch = CardHeaderButtonController.batches.get(win);
+    if (batch?.pending.delete(this) && batch.pending.size === 0) {
+      win.cancelAnimationFrame(batch.frame);
+      CardHeaderButtonController.batches.delete(win);
     }
-    this.frame = null;
   }
 
   private renderButton(
@@ -139,55 +152,77 @@ export class CardHeaderButtonController {
   }
 
   private scheduleLayout(): void {
-    if (this.frame !== null) {
-      return;
+    if (!this.active) return;
+    const win = this.options.container.win;
+    const batches = CardHeaderButtonController.batches;
+    let batch = batches.get(win);
+    if (!batch) {
+      const pending = new Set<CardHeaderButtonController>();
+      const frame = win.requestAnimationFrame(() => {
+        batches.delete(win);
+        CardHeaderButtonController.fit([...pending]);
+      });
+      batch = { pending, frame };
+      batches.set(win, batch);
     }
-    const ownerWindow = this.options.container.win;
-    this.frame = ownerWindow.requestAnimationFrame(() => {
-      this.frame = null;
-      this.layout();
-    });
+    batch.pending.add(this);
   }
 
-  private layout(): void {
-    for (const { button } of this.rendered) {
-      button.hidden = false;
+  // Group writes and reads across headers. Revealing one overflow button at
+  // a time used to force two synchronous layouts for each card in a pile.
+  private static fit(headers: CardHeaderButtonController[]): void {
+    const changed = headers.filter(header => {
+      const { container } = header.options;
+      return container.clientWidth !== header.lastWidth ||
+        container.parentElement?.clientWidth !== header.parentWidth;
+    });
+    for (const header of changed) {
+      for (const { button } of header.overflowed) button.hidden = false;
+      header.moreButton.hidden = true;
     }
-    this.moreButton.hidden = true;
-    this.overflowed = [];
-    if (this.rendered.length === 0) {
-      this.options.container.removeClass("is-awaiting-layout");
-      return;
+    const sizes = changed.map(header => header.layout());
+    for (const size of sizes) {
+      if (size?.overflow) size.header.moreButton.hidden = false;
     }
+    const counts = sizes.map(size => size?.overflow
+      ? cardHeaderVisibleActionCount(size.widths, size.header.moreButton.offsetWidth, size.gap, size.available)
+      : size?.widths.length);
+    sizes.forEach((size, i) => {
+      if (size) size.header.applyCount(counts[i] ?? 0);
+    });
+    // ResizeObserver also reports our own visibility changes. Cache the
+    // resulting widths, including the narrower row after items were hidden.
+    for (const size of sizes) {
+      if (!size) continue;
+      const { header } = size;
+      const { container } = header.options;
+      header.lastWidth = container.clientWidth;
+      header.parentWidth = container.parentElement?.clientWidth ?? 0;
+    }
+  }
 
+  private layout() {
     const container = this.options.container;
     const available = container.clientWidth;
-    if (available <= 0) {
-      return;
+    if (available <= 0 && this.rendered.length > 0) {
+      // A pane hidden during a resize must refit when its old width returns.
+      this.lastWidth = -1;
+      return null;
     }
     const style = container.win.getComputedStyle(container);
     const rawGap = style?.columnGap === "normal" ? "0" : style?.columnGap;
     const gap = Number.parseFloat(rawGap ?? "0") || 0;
     const widths = this.rendered.map(({ button }) => button.offsetWidth);
-    this.moreButton.hidden = false;
-    const moreWidth = this.moreButton.offsetWidth;
-    const visibleCount = cardHeaderVisibleActionCount(
-      widths,
-      moreWidth,
-      gap,
-      available,
-    );
-    if (visibleCount === this.rendered.length) {
-      this.moreButton.hidden = true;
-      container.removeClass("is-awaiting-layout");
-      return;
-    }
+    const overflow = cardHeaderVisibleActionCount(widths, 0, gap, available) < widths.length;
+    return { header: this, widths, gap, available, overflow };
+  }
 
+  private applyCount(visibleCount: number): void {
     for (let index = visibleCount; index < this.rendered.length; index += 1) {
       this.rendered[index]?.button.toggleAttribute("hidden", true);
     }
     this.overflowed = this.rendered.slice(visibleCount);
-    container.removeClass("is-awaiting-layout");
+    this.options.container.removeClass("is-awaiting-layout");
   }
 }
 

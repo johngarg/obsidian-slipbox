@@ -22,8 +22,31 @@ export class DeckTransition {
   private sourceLayouts: readonly DeckMotionOrigin[] = [];
   private displayedAt = 0;
   private duration = 0;
+  private wheelStart: { position: number; anchor: number } | null = null;
+
+  get followingWheel(): boolean {
+    return this.wheelStart !== null;
+  }
+
+  startWheel(position: number, anchor: number): void {
+    // A click can leave the viewport far from the new selection mid-pan.
+    this.wheelStart = { position, anchor: Math.abs(position - anchor) < 1 ? anchor : Math.round(position) };
+  }
+
+  /** Restarting at a fractional offset must not reopen half a card on the first pixel.
+   * Interpolate from the resting gap to the next whole card in either direction. */
+  gapPosition(position: number, anchor: number): number {
+    const start = this.wheelStart;
+    if (!start) return anchor;
+    const distance = position - start.position;
+    const end = start.anchor + Math.sign(distance);
+    if (distance === 0) return start.anchor;
+    if (Math.abs(position - start.anchor) >= 1) return position;
+    return start.anchor + distance / Math.abs(end - start.position);
+  }
 
   begin(now: number, selection: DeckSelectionMotion | null = null): void {
+    this.wheelStart = null;
     if (selection !== null) {
       const progress = this.selection === null ? 1 : this.progress(this.displayedAt, this.duration);
       // Combine equal layouts and discard only contributions below floating-point
@@ -34,7 +57,7 @@ export class DeckTransition {
       const merged = new Map<string, DeckMotionOrigin>();
       for (const origin of layouts) {
         if (origin.weight <= Number.EPSILON) continue;
-        const key = `${origin.geometry.anchorIndex}:${origin.geometry.viewportPosition}`;
+        const key = `${origin.geometry.anchorIndex}:${origin.geometry.viewportPosition}:${origin.geometry.gapPosition ?? ""}`;
         merged.set(key, { geometry: origin.geometry, weight: origin.weight + (merged.get(key)?.weight ?? 0) });
       }
       this.sourceLayouts = [...merged.values()];
@@ -101,10 +124,10 @@ export class DeckTransition {
 
   /** Wheel displacement follows the gesture; only changes to the stack still ease. */
   scrollBy(pixels: number): void {
-    for (const poses of [this.origins, this.displayed]) {
-      for (const [path, pose] of poses) {
-        poses.set(path, { ...pose, along: pose.along - pixels });
-      }
+    this.startedAt = null;
+    this.origins.clear();
+    for (const [path, pose] of this.displayed) {
+      this.displayed.set(path, { ...pose, along: pose.along - pixels });
     }
     // Direct manipulation interrupts a click's return to its reading position.
     // Keep mounted poses, but stop seeding new cards from that old viewport.
@@ -133,6 +156,7 @@ export class DeckTransition {
   }
 
   reset(): void {
+    this.wheelStart = null;
     this.origins.clear(); this.displayed.clear(); this.startedAt = null;
     this.selection = null; this.panning = false;
     this.sourceLayouts = []; this.displayedAt = 0; this.duration = 0;

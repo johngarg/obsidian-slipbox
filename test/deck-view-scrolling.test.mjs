@@ -16,8 +16,9 @@ const obsidian = new Proxy({}, { get: () => class {} });
 const exports = load(obsidian);
 const { CardDimensionsController, DeckView, DeckViewport, DeckFrameScheduler, DeckTransition, DeckWheelController } = exports;
 
-function subject(model = 'drawer') {
+function subject(model = 'drawer', reducedMotion = false) {
   const window = new Window();
+  if (reducedMotion) window.matchMedia = () => ({matches:true});
   const stage = window.document.createElement('div');
   window.document.body.append(stage);
   Object.defineProperties(stage, { clientWidth: { value: 1200 }, clientHeight: { value: 800 }, win: { value: window } });
@@ -171,7 +172,7 @@ for (const orientation of ['vertical', 'horizontal']) {
     const { view } = value;
     view.plugin.settings.deckOrientation = orientation;
     // No elapsed animation time: direct gesture displacement must still appear
-    // on the next frame, even when every input restarts the reading-gap animation.
+    // on the next frame, even when one burst crosses multiple anchors.
     t.mock.method(view.contentEl.win.performance, 'now', () => 0);
     const card = view.contentEl.ownerDocument.createElement('div');
     card.dataset.index = '0'; card.dataset.path = '0.md';
@@ -256,4 +257,56 @@ test('steady wheel input uses cached fractional CSS dimensions without reading l
   assert.ok(Math.abs(value.view.deckViewport.position(value.cards) - 4) < 1e-10);
   assert.equal(value.view.cardStep(), 288.25 * 0.1);
   dimensions.dispose(); value.view.deckFrames.cancel();
+});
+
+for (const orientation of ['vertical', 'horizontal']) {
+  test(orientation + ': wheel reversals follow the same gap and ease only after idle', t => {
+    const run = subject();
+    const {view} = run;
+    let idle, now = 0;
+    t.mock.method(view.contentEl.win, 'setTimeout', fn => { idle = fn; return 1; });
+    t.mock.method(view.contentEl.win, 'clearTimeout', () => {});
+    t.mock.method(view.contentEl.win.performance, 'now', () => now);
+    view.plugin.settings.deckOrientation = orientation;
+    const step = view.cardStep();
+    const card = view.stageEl.ownerDocument.createElement('div');
+    card.dataset.index = '5'; card.dataset.path = '5.md';
+    view.renderedCards = [card];
+    view.positionCards = geometry => DeckView.prototype.positionCards.call(view, geometry);
+    const pose = () => view.drawerTransition.displayedPose('5.md').along;
+    view.positionCards();
+    const start = pose();
+    run.wheel(step / 2); run.frame();
+    assert.equal(view.deckViewport.anchorPath, '4.md');
+    assert.ok(Math.abs(pose() - start / 2) < 1e-8);
+    run.wheel(step / 2); run.frame();
+    assert.equal(view.deckViewport.anchorPath, '5.md');
+    assert.equal(pose(), 0);
+    run.wheel(-step / 2); run.frame();
+    assert.equal(view.deckViewport.anchorPath, '5.md');
+    assert.ok(Math.abs(pose() - start / 2) < 1e-8);
+    assert.equal(view.drawerTransition.active(now, 180), false);
+    assert.equal(run.pending.size, 0);
+    now = 180; idle(); run.frame();
+    assert.ok(view.drawerTransition.active(now, 180));
+    now += 90; run.frame();
+    assert.ok(pose() > step / 2 && pose() < start / 2);
+    now += 90; run.frame();
+    assert.ok(Math.abs(pose() - step / 2) < 1e-8);
+    assert.equal(run.pending.size, 0);
+    run.wheel(0.01); run.frame();
+    assert.ok(Math.abs(pose() - step / 2) < 0.1);
+    view.resetWheelGesture();
+  });
+}
+
+test('reduced motion keeps the full reading gap and schedules no animation after idle', t => {
+  const run = subject('drawer', true);
+  let idle;
+  t.mock.method(run.view.contentEl.win, 'setTimeout', fn => { idle = fn; return 1; });
+  run.wheel(0.75 * run.view.cardStep()); run.frame();
+  assert.equal(run.view.deckGeometry().gapPosition, 5);
+  idle();
+  assert.equal(run.pending.size, 0);
+  assert.equal(run.view.drawerTransition.followingWheel, false);
 });

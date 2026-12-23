@@ -6,9 +6,10 @@ initial public beta.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-23
+
 ### Fixed
 
-- Opening a large Desk pile measures the buttons near the visible cards first.
 - Branch View shows each note once, marks the active card on its own strand,
   and keeps the link to the higher strand visible when space permits.
 - Branch View keeps inserted branches close to their parent and draws links
@@ -28,6 +29,10 @@ initial public beta.
 
 ### Improved
 
+- Large Desk piles open faster. Slipbox fits header buttons as cards approach
+  the screen or receive keyboard focus.
+- Moving through the Deck no longer checks every Desk card for focus on each
+  step, keeping navigation responsive with large piles open.
 - Reopening the Deck or pulling out a card reuses the current index. Editing
   immediately after a pull waits for that card to reach the Desk.
 - Finishing an inline edit and handling delayed updates require fewer scans
@@ -38,8 +43,8 @@ initial public beta.
   focused cards and cards being filed priority.
 - Filing checks now build backlinks and branch graphs only when publishing the
   updated Deck. Typing an address reuses the Deck's existing duplicate lookup.
-- Reuse card lookup maps within each index snapshot and avoid repeated Desk scans
-  when rebuilding the Deck map, reducing work in large vaults.
+- The Deck map reuses the card index and avoids repeatedly scanning the Desk
+  as it rebuilds in large vaults.
 - The Deck map waits until it is visible to load card details and draws fewer
   section marks in large collections.
 - Branch View now prepares details only for cards it displays, speeding up
@@ -367,7 +372,8 @@ Initial public beta.
 - Improved default pile placement and kept the Deck stable as cards and piles
   are added or moved.
 
-[Unreleased]: https://github.com/johngarg/obsidian-slipbox/compare/0.16.0...HEAD
+[Unreleased]: https://github.com/johngarg/obsidian-slipbox/compare/0.16.1...HEAD
+[0.16.1]: https://github.com/johngarg/obsidian-slipbox/compare/0.16.0...0.16.1
 [0.16.0]: https://github.com/johngarg/obsidian-slipbox/compare/0.15.0...0.16.0
 [0.15.0]: https://github.com/johngarg/obsidian-slipbox/compare/0.14.0...0.15.0
 [0.14.0]: https://github.com/johngarg/obsidian-slipbox/compare/0.13.0...0.14.0

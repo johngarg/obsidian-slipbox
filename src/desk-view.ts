@@ -10,6 +10,7 @@ import {
   renderCardHeaderButtons,
   type CardHeaderButtonController,
 } from "./card-header-buttons.js";
+import type { CardFocus } from "./card-focus.js";
 import type { CardIndex } from "./card-index.js";
 import type { CardService } from "./card-service.js";
 import { showCardSignatureOverflowMenu } from "./card-signature-overflow.js";
@@ -100,6 +101,7 @@ export interface DeskViewActions {
 
 export class DeskRenderer {
   private readonly previews: DeskPreviews;
+  private focusedCard: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
   private pilesAnchorEl: HTMLElement | null = null;
   private defaultAnchorEl: HTMLElement | null = null;
@@ -156,6 +158,7 @@ export class DeskRenderer {
     if (this.filingEditor !== null) {
       this.actions.filingInputFocusChanged(false);
     }
+    this.focusedCard = null;
     this.previews.clear();
     this.rootEl = null;
     this.pilesAnchorEl = null;
@@ -191,6 +194,15 @@ export class DeskRenderer {
 
   prioritizePreview(path: string): void {
     this.previews.prioritize(path);
+  }
+
+  updateCardFocus(focus: CardFocus | null): void {
+    const card = focus?.surface === "desk" ? this.previews.cardForPath(focus.path) : undefined;
+    const next = card && card.dataset.pileId === focus?.pileId ? card : null;
+    if (next === this.focusedCard) return;
+    this.focusedCard?.removeClass("is-card-focused");
+    next?.addClass("is-card-focused");
+    this.focusedCard = next;
   }
 
   refreshBranchMetadata(): void {
@@ -322,6 +334,7 @@ export class DeskRenderer {
       if (!path) return;
       this.cardHeaderButtonControllers.get(path)?.disconnect();
       this.cardHeaderButtonControllers.delete(path);
+      if (this.focusedCard === card) this.focusedCard = null;
       this.previews.remove(path);
     });
   }
@@ -685,6 +698,7 @@ export class DeskRenderer {
     miniature.toggleClass("is-unfiled", filed === undefined);
     miniature.toggleClass("is-viewed-ghost", isViewed);
     miniature.toggleClass("is-card-focused", isFocused);
+    if (isFocused) this.focusedCard = miniature;
     miniature.addEventListener("focusin", () => {
       if (isViewed) {
         this.actions.focusViewedCard();

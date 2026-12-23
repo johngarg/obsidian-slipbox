@@ -86,7 +86,8 @@ function fixture(t, count, { observe = true, render } = {}) {
     viewedCard: { cardEl: null }, viewedCardSession: { snapshot: null, isViewing: () => false }
   });
   const desk = view.deskRenderer = new api.DeskRenderer(app, plugin, {
-    isDeskCardFocused: path => view.cardFocus?.path === path,
+    isDeskCardFocused: (path, pileId) => view.cardFocus?.surface === 'desk' &&
+      view.cardFocus.path === path && view.cardFocus.pileId === pileId,
     focusDeskCard: (path, id) => view.focusDeskCard(path, id),
     filingInputFocusChanged() {},
     async runAfterEditing(_reason, action) { await action(); return true; }
@@ -273,4 +274,59 @@ test('without an observer the fallback still bounds Markdown processing', async 
   assert.equal(s.reads.length, 5);
   s.desk.clear();
   for (const resolve of pending) resolve();
+});
+
+test('Deck navigation skips the Desk and moving focus updates only the old and new cards', async t => {
+  const s = fixture(t, 12);
+  const cards = await s.draw(), { view } = s;
+  const anchor = view.stageEl.createDiv();
+  anchor.dataset.path = 'anchor.md';
+  view.renderedCards = [anchor];
+  view.deckViewport.anchorPath = anchor.dataset.path;
+  const calls = t.mock.method(view.stageEl, 'querySelectorAll');
+  const lookup = t.mock.method(s.desk.previews, 'cardForPath');
+  const deck = {surface: 'deck', path: anchor.dataset.path};
+  for (let i = 0; i < 10; i++) view.setCardFocus(deck);
+  assert.equal(lookup.mock.callCount(), 0);
+  assert.equal(calls.mock.callCount(), 0);
+  assert.ok(anchor.hasClass('is-card-focused'));
+
+  cards[0].focus();
+  assert.ok(anchor.hasClass('is-deck-anchor'));
+  assert.ok(!anchor.hasClass('is-card-focused'));
+  assert.ok(cards[0].hasClass('is-card-focused'));
+  view.moveFocusWithinPile(1);
+  assert.ok(!cards[0].hasClass('is-card-focused'));
+  assert.ok(cards[1].hasClass('is-card-focused'));
+  view.setCardFocus(deck);
+  assert.ok(!cards[1].hasClass('is-card-focused'));
+  assert.ok(anchor.hasClass('is-card-focused'));
+  assert.equal(calls.mock.callCount(), 0);
+});
+
+test('Desk focus follows a replacement card and never highlights a viewed placeholder', async t => {
+  const s = fixture(t, 4), {view} = s;
+  const cards = await s.draw(), path = pathOf(cards[0]);
+  view.focusDeskCard(path, s.pile.id);
+  await s.deskService.setPileExpanded(s.pile.id, false);
+  assert.ok(s.desk.updatePiles(null, () => true));
+  const top = view.stageEl.querySelector('.slipbox-desk-card');
+  assert.notEqual(top, cards[0]);
+  assert.ok(top.hasClass('is-card-focused'));
+  view.setCardFocus(null);
+  assert.ok(!top.hasClass('is-card-focused'));
+  const [ghost] = await s.draw(true, null, path);
+  view.viewedCard.cardEl = view.stageEl.createDiv();
+  view.viewedCardSession.snapshot = {path};
+  view.setCardFocus({surface:'desk', path, pileId:s.pile.id});
+  assert.ok(view.viewedCard.cardEl.hasClass('is-card-focused'));
+  assert.ok(!ghost.hasClass('is-card-focused'));
+  const filing = {sourcePath:path, sourceSurface:'desk', phase:'editing', value:'', invalid:false,
+    address:null, message:'', guidance:''};
+  view.viewedCardSession.snapshot = null;
+  const [source] = await s.draw(true, filing);
+  view.focusDeskCard(path, s.pile.id);
+  assert.ok(source.hasClass('is-card-focused'));
+  assert.ok(!view.viewedCard.cardEl.hasClass('is-card-focused'));
+  assert.ok(s.desk.filingInput);
 });

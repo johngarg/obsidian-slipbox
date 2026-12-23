@@ -31,7 +31,7 @@ function subject(model = 'drawer') {
     stageEl: stage, contentEl: stage, spaceEl: null, renderedCards: [], inlineEditor: idleInlineEditor(),
     deckViewport: new DeckViewport(), wheelController: new DeckWheelController(), wheelGestureTimer: null,
     drawerTransition: new DeckTransition(),
-    deskRenderer: { positionPiles: () => true },
+    deskRenderer: { updateCardFocus() {}, positionPiles: () => true },
     plugin: { settings: { deckOrientation: 'vertical', deckStackModel: model, mainCardSize: 'medium', cardSpread: 0.1,
       cardSplay: 0, cardFadeStrength: 1, wheelOverCardBody: 'deck', allowCardScrolling: true },
       index: { snapshot: { filed: cards }, filedIndexForPath: path => cards.findIndex(card => card.path === path) },

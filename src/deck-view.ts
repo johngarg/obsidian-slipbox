@@ -921,20 +921,7 @@ export class DeckView extends ItemView {
         this.cardFocus.path === path,
       );
     }
-    this.stageEl?.querySelectorAll<HTMLElement>(".slipbox-desk-card")
-      .forEach((card) => {
-        const path = card.dataset.cardRef;
-        const pileId = card.dataset.pileId;
-        card.toggleClass(
-          "is-card-focused",
-          !card.hasClass("is-viewed-ghost") &&
-          path !== undefined &&
-          pileId !== undefined &&
-          this.cardFocus?.surface === "desk" &&
-          this.cardFocus.path === path &&
-          this.cardFocus.pileId === pileId,
-        );
-      });
+    this.deskRenderer.updateCardFocus(this.cardFocus);
     if (this.viewedCard.cardEl !== null) {
       const viewed = this.viewedCardSession.snapshot;
       this.viewedCard.cardEl.toggleClass(

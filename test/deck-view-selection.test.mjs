@@ -75,7 +75,7 @@ async function subject(t, orientation = 'vertical', model = 'drawer', withStyles
     cardHeaderControllers: new Map(),
     cardFooters: { removeCard() {}, setInteractive() {} },
     cardSignatures: { render() {}, removeCard() {}, setInteractive() {} },
-    deskRenderer: { filingInput: null, beginCoveredDeskDrag: () => false, positionPiles: () => true },
+    deskRenderer: { updateCardFocus() {}, filingInput: null, beginCoveredDeskDrag: () => false, positionPiles: () => true },
     plugin: { settings: { ...DEFAULT_SETTINGS, deckOrientation: orientation, deckStackModel: model, cardSpread: 0.1,
       showAutomaticBacklinks: false, showTooltips: false, wheelOverCardBody: 'deck', allowCardScrolling: true },
       index: { snapshot: { filed: cards }, filedIndexForPath: path => cards.findIndex(card => card.path === path), filedByPath: path => cards.find(card => card.path === path) },

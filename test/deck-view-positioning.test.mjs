@@ -37,7 +37,7 @@ function subject(orientation = 'vertical', model = 'fan') {
     stageEl: stage, contentEl: stage, spaceEl: space, spaceRecenteringTimer: null,
     deckViewport: new DeckViewport(), drawerTransition: new DeckTransition(), renderedCards: [], viewportCenteringFrame: null,
     spaceOffsetX: 70, spaceOffsetY: 90, inlineEditor: idleInlineEditor(), cardFocus: null,
-    viewedCard: {cardEl: null, filingEditor: null}, deskRenderer: { filingInput: null, positionPiles: () => true },
+    viewedCard: {cardEl: null, filingEditor: null}, deskRenderer: { updateCardFocus() {}, filingInput: null, positionPiles: () => true },
     plugin: { settings: { ...DEFAULT_SETTINGS, deckOrientation: orientation, deckStackModel: model },
       index: { snapshot: { filed: cards }, filedIndexForPath: path => cards.findIndex(card => card.path === path) },
       startupDeckPositionMode: 'bottom' },

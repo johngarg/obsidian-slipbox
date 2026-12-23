@@ -51,6 +51,11 @@ export class DeskPreviews {
     else this.visible.add(preview);
   }
 
+  // This registry includes unrendered previews but excludes viewed placeholders.
+  cardForPath(path: string): HTMLElement | undefined {
+    return this.cards.get(path)?.card;
+  }
+
   prioritize(path: string): void {
     const preview = this.cards.get(path);
     // Holding a navigation key should not queue every off-screen card we pass.

@@ -94,6 +94,11 @@ export class SlipboxSettingTab extends PluginSettingTab {
             "Show an ordinal rail with section labels, a prominent active cursor, accent bookmark ticks, subdued colour ticks, and sparse Desk marks.",
             (setting) => this.renderToggle(setting, "showDeckMap"),
           ),
+          this.definition(
+            "Unfiled pile label",
+            "Name shown on the Desk pile that collects unfiled cards. Leave blank to use “Unfiled”.",
+            (setting) => this.renderUnfiledPileLabel(setting),
+          ),
           this.definition("Deck orientation", "Choose the direction of the card sequence.",
             (setting) => this.renderLayoutChoice(setting, "deckOrientation", { horizontal: "Horizontal", vertical: "Vertical" })),
           this.definition("Stacking model", "Drawer opens a gap around the focused card; Fan brings the focused card in front of its neighbours.",
@@ -497,6 +502,24 @@ export class SlipboxSettingTab extends PluginSettingTab {
           ...this.slipbox.settings,
           newCardFolder: value,
         }));
+    });
+  }
+
+  private renderUnfiledPileLabel(setting: Setting): void {
+    setting.addText((text) => {
+      let label = this.slipbox.settings.unfiledPileLabel;
+      const queueCommit = this.debounceTextCommit(text.inputEl, () => {
+        if (label !== this.slipbox.settings.unfiledPileLabel) {
+          void this.save({ ...this.slipbox.settings, unfiledPileLabel: label });
+        }
+      });
+      text
+        .setPlaceholder(DEFAULT_SETTINGS.unfiledPileLabel)
+        .setValue(this.slipbox.settings.unfiledPileLabel)
+        .onChange((value) => {
+          label = value.trim() || DEFAULT_SETTINGS.unfiledPileLabel;
+          queueCommit();
+        });
     });
   }
 

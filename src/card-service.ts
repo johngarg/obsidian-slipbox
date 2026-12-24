@@ -113,11 +113,16 @@ export class CardService {
   }
 
   async delete(file: TFile): Promise<boolean> {
+    const { path } = file;
     try {
-      return await deleteCardWithConfirmation(
+      const deleted = await deleteCardWithConfirmation(
         this.environment.app.fileManager,
         file,
       );
+      if (deleted) {
+        this.environment.desk.forgetPath(path);
+      }
+      return deleted;
     } catch (error) {
       this.environment.notify(
         `Could not delete ${this.title(file)}: ${errorMessage(error)}`,

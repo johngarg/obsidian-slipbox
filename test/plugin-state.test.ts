@@ -27,6 +27,57 @@ describe("normalizePluginState", () => {
     });
   });
 
+  test("keeps valid piles and drops malformed ones", () => {
+    const card = (path: string, kind = "filed") => ({ path, kind });
+    assert.deepEqual(normalizePluginState({
+      desk: {
+        piles: [
+          null,
+          { id: "", cards: [card("Blank.md")] },
+          { id: "home", name: "Not a name", cards: [card("U.md", "unfiled")] },
+          {
+            id: "draft",
+            name: "  Draft  ",
+            cards: [card("A.md"), card("A.md"), card(""), card("X.md", "other"), "B.md", card("C.md")],
+            position: { x: 1, y: 2, z: 3 },
+            expanded: true,
+          },
+          { id: "draft", cards: [card("Repeated.md")] },
+          { id: "again", cards: [card("A.md"), card("D.md")], position: { x: "1", y: 2 } },
+          { id: "empty", cards: [] },
+          { id: "waiting", name: "Waiting", cards: "none" },
+        ],
+        unfiledPileId: "home",
+      },
+    }), {
+      bookmarks: [],
+      desk: {
+        piles: [
+          { id: "home", cards: [card("U.md", "unfiled")] },
+          {
+            id: "draft",
+            name: "Draft",
+            cards: [card("A.md"), card("C.md")],
+            position: { x: 1, y: 2 },
+          },
+          { id: "again", cards: [card("D.md")] },
+          { id: "waiting", name: "Waiting", cards: [] },
+        ],
+        unfiledPileId: "home",
+      },
+    });
+  });
+
+  test("tells an empty Desk from data that has no Desk", () => {
+    assert.deepEqual(
+      normalizePluginState({ desk: { piles: [], unfiledPileId: "gone" } }),
+      { bookmarks: [], desk: { piles: [], unfiledPileId: null } },
+    );
+    for (const desk of [undefined, null, [], "piles", { piles: null }]) {
+      assert.deepEqual(normalizePluginState({ desk }), { bookmarks: [] });
+    }
+  });
+
   test("uses empty state for unknown data", () => {
     assert.deepEqual(normalizePluginState(null), { bookmarks: [] });
   });

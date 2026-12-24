@@ -1,5 +1,6 @@
 import {
   addUniqueCardToPile,
+  pileTopCard,
   placeFiledCardAtPosition,
   type DeskPile,
   type DeskPilePosition,
@@ -113,11 +114,11 @@ export function deckCardDropTarget(
 
 /** Match Shift+P focus: hidden appended cards resolve to the visible pile top. */
 export function deckCardPileDropFocusPath(
-  pile: Pick<DeskPile, "cards">,
+  pile: Pick<DeskPile, "cards" | "top">,
   cardRef: string,
   expanded: boolean,
 ): string {
-  return expanded ? cardRef : pile.cards[0]?.cardRef ?? cardRef;
+  return expanded ? cardRef : pileTopCard(pile)?.cardRef ?? cardRef;
 }
 
 /** Place one filed Deck card and resolve the visible post-drop focus target. */

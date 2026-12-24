@@ -52,13 +52,26 @@ test. Record unexpected warnings or errors under Findings.
   motion after large pans, check cards entering and leaving the pane for popping,
   premature removal or blank gaps. Body scroll positions and perpendicular Desk
   arrangement must survive. Confirm surplus cards are released after settling.
-- [ ] Before any development reload, preserve session-only Desk state and view
+- [ ] Before any development reload, preserve open piles and view
   state; do not reload over an active edit. Restore and compare piles, positions,
-  expansion and ID sequence, settings, both alignment overrides, anchor/offset,
+  expansion, settings, both alignment overrides, anchor/offset,
   pan, focus, viewed-card state, body scrolls and Branch View state afterward.
 - [ ] Create an untitled card and a titled card.
 - [ ] File an unfiled card at a new address and confirm its Markdown frontmatter.
 - [ ] Put a filed card on the Desk, expand and collapse its pile, and drag it.
+- [ ] Name a pile, reorder its cards, move it, and add an empty named pile. Restart
+  Obsidian and confirm that names, cards, order and positions return.
+- [ ] Browse a closed pile with its arrows, then open it. Its order is unchanged.
+- [ ] File an unfiled card from a named pile and from Unfiled. The card stays in
+  the named pile and leaves Unfiled.
+- [ ] With Obsidian closed, move a note in the middle of a pile out of the vault.
+  Reopen Obsidian and confirm the pile reports one note not found. Put the note
+  back and confirm the card returns to its place.
+- [ ] With Obsidian open, rename a pile in `data.json` from another program. Confirm
+  the Desk follows, and that adding a bookmark afterwards keeps the new name.
+- [ ] Merge two named piles, and return all filed cards with a named pile on the
+  Desk. Confirm that both ask first and that cancelling changes nothing.
+- [ ] Upgrade a vault from the previous release. Settings and bookmarks survive.
 - [ ] View and edit a Desk card; confirm the body saves after leaving the editor.
 - [ ] Create a Canvas from a pile and confirm its cards appear as file nodes.
 - [ ] Delete a test card and confirm Obsidian uses its configured deletion policy.

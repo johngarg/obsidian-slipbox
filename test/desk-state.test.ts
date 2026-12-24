@@ -8,22 +8,31 @@ import {
   clearFiledCardsFromDesk,
   clearFiledCardsFromPile,
   collapseAllPiles,
+  createNamedPile,
   createPile,
   cyclePileTopCard,
+  deskCardIsShown,
   deskHasFiledCards,
   deskStackJitter,
+  fileDeskCard,
   insertionIndexForPoint,
+  matchDeskCards,
+  mergeLosesName,
   mergePiles,
   moveCardBetweenPiles,
   moveCardWithinPile,
   movePileToOrdinalBoundary,
+  namePile,
   placeFiledCardAtPosition,
   placeFiledCardInPileOrdinal,
   placeUnfiledCardAtPosition,
-  pruneDeskCards,
+  pileLabel,
+  pileSequence,
+  pileTopCard,
   reconcileDesk,
   removeCard,
   removeDeskPath,
+  removeMissingCards,
   renameDeskPath,
   reorderPiles,
   setPileExpanded,
@@ -48,6 +57,12 @@ function desk(...piles: readonly DeskCard[][]): DeskState {
     expandedPileIds: [],
     unfiledPileId: piles.length > 0 ? "pile-1" : null,
   };
+}
+
+function permutations<T>(values: readonly T[]): T[][] {
+  return values.length === 0 ? [[]] : values.flatMap((value, index) =>
+    permutations(values.filter((_, other) => other !== index))
+      .map((rest) => [value, ...rest]));
 }
 
 describe("working piles", () => {
@@ -208,16 +223,21 @@ describe("working piles", () => {
     assert.deepEqual(left.piles[0]?.cards.map((card) => card.cardRef), ["A.md", "B.md", "C.md"]);
   });
 
-  test("cycles the visible top card in either direction", () => {
+  test("browses a closed pile without changing its order", () => {
     const state = desk([filed("A.md"), filed("B.md"), filed("C.md")]);
+    const top = (value: DeskState) => pileTopCard(value.piles[0]!)?.cardRef;
     const next = cyclePileTopCard(state, "pile-1", 1);
-    assert.deepEqual(next.piles[0]?.cards.map((card) => card.cardRef), [
-      "B.md", "C.md", "A.md",
-    ]);
-    const previous = cyclePileTopCard(next, "pile-1", -1);
-    assert.deepEqual(previous.piles[0]?.cards.map((card) => card.cardRef), [
-      "A.md", "B.md", "C.md",
-    ]);
+    assert.equal(top(next), "B.md");
+    assert.equal(deskCardIsShown(next, "B.md"), true);
+    assert.equal(deskCardIsShown(next, "A.md"), false);
+    assert.equal(top(cyclePileTopCard(next, "pile-1", -1)), "A.md");
+    assert.equal(top(cyclePileTopCard(state, "pile-1", -1)), "C.md");
+    for (const value of [next, cyclePileTopCard(state, "pile-1", -1)]) {
+      assert.equal(value.piles[0]?.cards, state.piles[0]?.cards);
+    }
+    const opened = setPileExpanded(next, "pile-1", true);
+    assert.equal(deskCardIsShown(opened, "A.md"), true);
+    assert.equal(top(setPileExpanded(opened, "pile-1", false)), "A.md");
     assert.equal(cyclePileTopCard(state, "missing", 1), state);
     const singleton = desk([filed("Only.md")]);
     assert.equal(cyclePileTopCard(singleton, "pile-1", 1), singleton);
@@ -391,7 +411,7 @@ describe("working piles", () => {
     ]);
   });
 
-  test("prunes ineligible and duplicate cards and removes a newly filed card", () => {
+  test("drops duplicate and newly filed cards, and keeps the place of missing ones", () => {
     const state: DeskState = {
       piles: [
         { id: "one", cards: [unfiled("U.md"), filed("A.md"), filed("Gone.md")] },
@@ -400,8 +420,12 @@ describe("working piles", () => {
       expandedPileIds: ["two"],
       unfiledPileId: "one",
     };
-    const next = pruneDeskCards(state, [filed("U.md"), filed("A.md")]);
-    assert.deepEqual(next.piles, [{ id: "one", cards: [filed("A.md")] }]);
+    const next = matchDeskCards(state, [filed("U.md"), filed("A.md")]);
+    assert.deepEqual(next.piles, [{
+      id: "one",
+      cards: [filed("A.md")],
+      missing: [{ card: filed("Gone.md"), after: "A.md" }],
+    }]);
     assert.deepEqual(next.expandedPileIds, []);
   });
 
@@ -428,6 +452,123 @@ describe("working piles", () => {
       cards: [{ cardRef: "New.md", kind: "unfiled" }],
     }]);
     assert.equal(next.unfiledPileId, "replacement");
+  });
+
+  test("restores missing cards to their places in whatever order notes arrive", () => {
+    const refs = ["A.md", "B.md", "C.md", "D.md"];
+    const complete = desk(refs.map(filed));
+    const orders = permutations(refs);
+    assert.equal(orders.length, 24);
+    for (const order of orders) {
+      let state = matchDeskCards(complete, []);
+      assert.deepEqual(state.piles[0]?.cards, []);
+      order.forEach((_ref, index) => {
+        const available = order.slice(0, index + 1);
+        state = matchDeskCards(state, available.map(filed));
+        assert.deepEqual(
+          state.piles[0]?.cards.map((card) => card.cardRef),
+          refs.filter((ref) => available.includes(ref)),
+        );
+        assert.deepEqual(pileSequence(state.piles[0]), refs.map(filed));
+      });
+      assert.deepEqual(state.piles, complete.piles);
+    }
+  });
+
+  test("keeps missing cards through moves, removals, renames and merges", () => {
+    const state = matchDeskCards(
+      desk(["A.md", "B.md", "C.md", "D.md"].map(filed), [filed("E.md")]),
+      ["A.md", "C.md", "D.md", "E.md"].map(filed),
+    );
+    const refs = (value: DeskState, index = 0) =>
+      pileSequence(value.piles[index]!).map((card) => card.cardRef);
+    assert.deepEqual(refs(removeCard(state, "A.md")), ["B.md", "C.md", "D.md"]);
+    assert.deepEqual(refs(moveCardWithinPile(state, "pile-1", 0, 2)), [
+      "C.md", "D.md", "A.md", "B.md",
+    ]);
+    assert.deepEqual(refs(renameDeskPath(state, "B.md", "B2.md")), [
+      "A.md", "B2.md", "C.md", "D.md",
+    ]);
+    assert.deepEqual(refs(renameDeskPath(state, "A.md", "A2.md")), [
+      "A2.md", "B.md", "C.md", "D.md",
+    ]);
+    const merged = mergePiles(state, "pile-1", "pile-2");
+    assert.deepEqual(refs(merged), ["E.md", "A.md", "B.md", "C.md", "D.md"]);
+    assert.deepEqual(merged.piles[0]?.missing, [{ card: filed("B.md"), after: "A.md" }]);
+    assert.deepEqual(refs(removeMissingCards(state, "pile-1")), ["A.md", "C.md", "D.md"]);
+    assert.deepEqual(refs(removeDeskPath(state, "B.md")), ["A.md", "C.md", "D.md"]);
+    assert.deepEqual(clearFiledCardsFromDesk(state).piles, []);
+  });
+
+  test("a card found in another pile is not restored twice", () => {
+    let state = matchDeskCards(desk([filed("A.md"), filed("B.md")]), [filed("A.md")]);
+    state = createPile(state, "other", [filed("B.md")]);
+    const next = matchDeskCards(state, [filed("A.md"), filed("B.md")]);
+    assert.deepEqual(next.piles.map((pile) => pile.cards), [
+      [filed("A.md")],
+      [filed("B.md")],
+    ]);
+  });
+
+  test("names piles, and keeps named piles when they are empty", () => {
+    let state = createNamedPile(EMPTY_DESK, "draft", "  Draft  ", { x: 4, y: 5 });
+    assert.deepEqual(state.piles, [
+      { id: "draft", name: "Draft", cards: [], position: { x: 4, y: 5 } },
+    ]);
+    assert.equal(createNamedPile(state, "blank", " "), state);
+    assert.equal(createNamedPile(state, "draft", "Again"), state);
+    state = addUniqueCardToPile(state, "draft", filed("A.md"));
+    state = removeCard(state, "A.md");
+    assert.equal(state.piles[0]?.name, "Draft");
+    assert.equal(setPileExpanded(state, "draft", true), state);
+    state = namePile(state, "draft", "Chapter");
+    assert.equal(pileLabel(state, "draft", "Inbox"), "Chapter");
+    assert.equal(namePile(state, "draft", "  "), state);
+    assert.deepEqual(namePile(state, "draft", null).piles, []);
+  });
+
+  test("does not name the Unfiled pile", () => {
+    const state = desk([unfiled("U.md")], [filed("A.md")]);
+    assert.equal(namePile(state, "pile-1", "Draft"), state);
+    assert.equal(pileLabel(state, "pile-1", "Inbox"), "Inbox");
+    assert.equal(pileLabel(state, "pile-2", "Inbox"), "Pile 2");
+  });
+
+  test("filing keeps a card in a named pile only", () => {
+    let state = desk([unfiled("U.md")], [filed("A.md"), unfiled("V.md"), filed("B.md")]);
+    state = namePile(state, "pile-2", "Draft");
+    const next = fileDeskCard(fileDeskCard(state, "V.md"), "U.md");
+    assert.deepEqual(next.piles, [{
+      id: "pile-2",
+      name: "Draft",
+      cards: [filed("A.md"), filed("V.md"), filed("B.md")],
+    }]);
+    const elsewhere = matchDeskCards(state, ["U.md", "A.md", "V.md", "B.md"].map(filed));
+    assert.deepEqual(elsewhere.piles, next.piles);
+    assert.equal(fileDeskCard(state, "Other.md"), state);
+  });
+
+  test("merging keeps a name unless the target has its own or is Unfiled", () => {
+    let state = desk([unfiled("U.md")], [filed("A.md")], [filed("B.md")], [filed("C.md")]);
+    state = namePile(state, "pile-2", "One");
+    state = namePile(state, "pile-3", "Two");
+    assert.equal(mergeLosesName(state, "pile-2", "pile-3"), true);
+    assert.equal(mergeLosesName(state, "pile-2", "pile-1"), true);
+    assert.equal(mergeLosesName(state, "pile-2", "pile-4"), false);
+    assert.equal(mergeLosesName(state, "pile-4", "pile-2"), false);
+    assert.equal(mergeLosesName(state, "pile-2", "pile-2"), false);
+    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-4"), "pile-4", "Inbox"), "One");
+    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-3"), "pile-3", "Inbox"), "Two");
+    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-1"), "pile-1", "Inbox"), "Inbox");
+  });
+
+  test("a new unfiled card is shown first even after browsing the pile", () => {
+    let state = reconcileDesk(EMPTY_DESK, [unfiled("A.md", 1), unfiled("B.md", 2)], "home");
+    state = cyclePileTopCard(state, "home", 1);
+    const next = reconcileDesk(state, [
+      unfiled("A.md", 1), unfiled("B.md", 2), unfiled("C.md", 3),
+    ], "unused");
+    assert.equal(pileTopCard(next.piles[0]!)?.cardRef, "C.md");
   });
 
   test("calculates insertion gaps from item centres", () => {

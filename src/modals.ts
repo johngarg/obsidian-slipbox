@@ -97,6 +97,54 @@ export class TextPromptModal extends Modal {
   }
 }
 
+class ConfirmModal extends Modal {
+  private confirmed = false;
+
+  constructor(
+    app: App,
+    private readonly heading: string,
+    private readonly message: string,
+    private readonly confirmLabel: string,
+    private readonly resolveChoice: (confirmed: boolean) => void,
+  ) {
+    super(app);
+  }
+
+  override onOpen(): void {
+    const { contentEl } = this;
+    contentEl.addClass("slipbox-modal");
+    contentEl.createEl("h2", { text: this.heading });
+    contentEl.createEl("p", { text: this.message });
+    const actions = contentEl.createDiv({ cls: "slipbox-modal-actions" });
+    const cancel = actions.createEl("button", { text: "Cancel" });
+    const confirm = actions.createEl("button", {
+      text: this.confirmLabel,
+      cls: "mod-cta",
+    });
+    cancel.addEventListener("click", () => this.close());
+    confirm.addEventListener("click", () => {
+      this.confirmed = true;
+      this.close();
+    });
+  }
+
+  override onClose(): void {
+    this.contentEl.empty();
+    this.resolveChoice(this.confirmed);
+  }
+}
+
+export function promptForConfirmation(
+  app: App,
+  heading: string,
+  message: string,
+  confirmLabel: string,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    new ConfirmModal(app, heading, message, confirmLabel, resolve).open();
+  });
+}
+
 class CanvasPromptModal extends FuzzySuggestModal<TFile> {
   private readonly choice: ModalChoice<TFile>;
 

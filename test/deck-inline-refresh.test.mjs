@@ -49,7 +49,7 @@ async function subject(t, filed = true) {
     async process(f, update) { body = update(body); f.stat.mtime++; },
     async flushOpenViews() {},
   });
-  const deskService = new DeskService({ async refreshViews() {} });
+  const deskService = new DeskService({ async refreshViews() {}, changed() {} });
   await deskService.replace({
     piles: [{ id: 'pile', cards: [{ cardRef: file.path, kind: filed ? 'filed' : 'unfiled' }] }],
     expandedPileIds: [], unfiledPileId: filed ? null : 'pile',

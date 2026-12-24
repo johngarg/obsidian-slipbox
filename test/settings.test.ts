@@ -150,6 +150,7 @@ describe("Slipbox settings", () => {
     assert.equal(DEFAULT_SETTINGS.cardHeaderButtons.viewed["toggle-viewed-card"], true);
     assert.equal(DEFAULT_SETTINGS.newNoteTimestampFormat, "YYYYMMDDTHHmmss");
     assert.equal(DEFAULT_SETTINGS.newCardFolder, "");
+    assert.equal(DEFAULT_SETTINGS.unfiledPileLabel, "Unfiled");
     assert.equal(DEFAULT_SETTINGS.mainCardSize, "medium");
     assert.equal(DEFAULT_SETTINGS.deskCardSize, "medium");
     assert.equal(DEFAULT_SETTINGS.deckOrdering, "natural");
@@ -179,6 +180,7 @@ describe("Slipbox settings", () => {
       mainCardSize: "large",
       deskCardSize: "small",
       newCardFolder: " /Cards\\Slipbox/ ",
+      unfiledPileLabel: " Inbox ",
       newNoteTimestampFormat: " YYYYMMDD-HHmmss ",
       showTitleInDeck: true,
       showTooltips: true,
@@ -204,6 +206,7 @@ describe("Slipbox settings", () => {
     assert.equal(settings.mainCardSize, "large");
     assert.equal(settings.deskCardSize, "small");
     assert.equal(settings.newCardFolder, "Cards/Slipbox");
+    assert.equal(settings.unfiledPileLabel, "Inbox");
     assert.equal(settings.newNoteTimestampFormat, "YYYYMMDD-HHmmss");
     assert.equal(settings.showTitleInDeck, true);
     assert.equal(settings.showTooltips, true);
@@ -657,6 +660,7 @@ describe("Slipbox settings", () => {
       mainCardSize: "huge",
       deskCardSize: null,
       newCardFolder: 42,
+      unfiledPileLabel: "  ",
       newNoteTimestampFormat: "   ",
       showDeckMap: "yes",
       cardSpread: "wide",
@@ -667,6 +671,7 @@ describe("Slipbox settings", () => {
     assert.equal(settings.mainCardSize, "medium");
     assert.equal(settings.deskCardSize, "medium");
     assert.equal(settings.newCardFolder, "");
+    assert.equal(settings.unfiledPileLabel, "Unfiled");
     assert.equal(settings.newNoteTimestampFormat, "YYYYMMDDTHHmmss");
     assert.equal(settings.showDeckMap, true);
     assert.equal(settings.cardSpread, DEFAULT_CARD_SPREAD);

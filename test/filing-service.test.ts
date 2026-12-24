@@ -67,7 +67,7 @@ function subject(options: {
     app,
     index,
     indexRuntime: runtime,
-    desk: { removePath: (path: string) => removed.push(path) } as unknown as DeskService,
+    desk: { fileCard: (path: string) => removed.push(path) } as unknown as DeskService,
     cards,
     cacheWaiter: {
       waitFor: async () => options.cacheReady ?? true,

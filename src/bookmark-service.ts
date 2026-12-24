@@ -30,6 +30,11 @@ export class BookmarkService {
     return this.current;
   }
 
+  /** Show bookmarks that another device saved. */
+  load(bookmarks: readonly DeckBookmark[]): void {
+    this.replace(bookmarks);
+  }
+
   at(path: string): DeckBookmark | undefined {
     return this.current.find((bookmark) => bookmark.path === path);
   }

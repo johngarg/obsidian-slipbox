@@ -515,6 +515,68 @@ button.slipbox-desk-pile-cycle svg {
   display: none;
 }
 
+.slipbox-desk-pile-label {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 8px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(var(--_slipbox-desk-width) - 16px);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* An open row spreads from the pile's centre, so its name stays there too. */
+.slipbox-desk-pile.is-expanded .slipbox-desk-pile-label {
+  left: 50%;
+  translate: -50%;
+}
+
+.slipbox-desk-pile-name,
+.slipbox-desk-pile-missing {
+  overflow: hidden;
+  padding: 1px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  text-overflow: ellipsis;
+}
+
+.slipbox-desk-pile-name {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.slipbox-desk-pile-missing {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.slipbox-desk-pile.is-empty {
+  border: 1px dashed var(--text-faint);
+  background: color-mix(in srgb, var(--background-primary) 60%, transparent);
+  cursor: grab;
+}
+
+.slipbox-desk-pile.is-empty.is-card-drop-target,
+.slipbox-desk-pile.is-empty.is-merge-target {
+  border-color: var(--interactive-accent);
+}
+
+.slipbox-desk-pile-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  pointer-events: none;
+}
+
 .slipbox-desk-sequence {
   position: relative;
   z-index: 10;

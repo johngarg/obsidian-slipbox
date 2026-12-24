@@ -72,6 +72,7 @@ function nonPresentationSettingsEqual(
     left.titleProperty === right.titleProperty &&
     left.mainCardSize === right.mainCardSize &&
     left.deskCardSize === right.deskCardSize &&
+    left.unfiledPileLabel === right.unfiledPileLabel &&
     left.newCardFolder === right.newCardFolder &&
     left.newNoteTimestampFormat === right.newNoteTimestampFormat &&
     left.showTitleInDeck === right.showTitleInDeck &&

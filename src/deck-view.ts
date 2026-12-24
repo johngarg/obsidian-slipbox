@@ -103,12 +103,17 @@ import {
 import {
   DeckViewport,
 } from "./deck-viewport.js";
+import { returnTargetsChanged } from "./desk-confirmation.js";
 import {
   collapseAllPiles,
   cyclePileTopCard,
+  deskCardIsShown,
   deskHasFiledCards,
   moveCardWithinPile,
+  namedPilesWithFiledCards,
+  pileTopCard,
   placeFiledCardInPileOrdinal,
+  type DeskPile,
 } from "./desk-state.js";
 import {
   DeskRenderer,
@@ -146,6 +151,7 @@ import {
 import { LocalBranchViewController } from "./local-branch-view.js";
 import {
   BookmarksModal,
+  promptForConfirmation,
   promptForLocalBranchDeparture,
   promptForLocalBranchTarget,
 } from "./modals.js";
@@ -807,7 +813,7 @@ export class DeckView extends ItemView {
     const preferred = preferredPath === undefined
       ? undefined
       : pile?.cards.find((card) => card.cardRef === preferredPath);
-    const card = preferred ?? pile?.cards[0];
+    const card = preferred ?? (pile === undefined ? undefined : pileTopCard(pile));
     if (pile !== undefined && card !== undefined) {
       this.focusDeskCard(card.cardRef, pile.id);
     }
@@ -815,7 +821,7 @@ export class DeckView extends ItemView {
 
   private cyclePileFocus(direction: PileNavigationDirection): void {
     const target = cyclePileFocusTarget(
-      this.plugin.deskService.snapshot.piles.map((pile) => pile.id),
+      this.focusablePiles.map((pile) => pile.id),
       this.pileFocusLocation(),
       this.deckViewport.anchorPath !== null,
       direction,
@@ -836,7 +842,7 @@ export class DeckView extends ItemView {
       return;
     }
     const target = swapPileFocusTarget(
-      this.plugin.deskService.snapshot.piles.map((pile) => pile.id),
+      this.focusablePiles.map((pile) => pile.id),
       current,
       this.lastFocusedPileId,
       this.deckViewport.anchorPath !== null,
@@ -953,15 +959,14 @@ export class DeckView extends ItemView {
       const pile = this.plugin.deskService.snapshot.piles.find((candidate) =>
         candidate.id === focus.pileId
       );
-      const index = pile?.cards.findIndex((card) => card.cardRef === focus.path) ?? -1;
-      if (pile !== undefined && index >= 0) {
-        if (
-          this.plugin.deskService.isPileExpanded(pile.id) ||
-          index === 0
-        ) {
+      if (
+        pile !== undefined &&
+        pile.cards.some((card) => card.cardRef === focus.path)
+      ) {
+        if (deskCardIsShown(this.plugin.deskService.snapshot, focus.path)) {
           return;
         }
-        const top = pile.cards[0];
+        const top = pileTopCard(pile);
         if (top !== undefined) {
           this.assignCardFocus(deskCardFocus(top.cardRef, pile.id));
           return;
@@ -972,8 +977,8 @@ export class DeckView extends ItemView {
       this.assignCardFocus(deckCardFocus(anchorPath));
       return;
     }
-    const firstPile = this.plugin.deskService.snapshot.piles[0];
-    const firstCard = firstPile?.cards[0];
+    const firstPile = this.focusablePiles[0];
+    const firstCard = firstPile === undefined ? undefined : pileTopCard(firstPile);
     this.assignCardFocus(firstPile !== undefined && firstCard !== undefined
       ? deskCardFocus(firstCard.cardRef, firstPile.id)
       : null);
@@ -1194,7 +1199,7 @@ export class DeckView extends ItemView {
       canMoveDeskCardRight:
         focusedDeskPosition !== null &&
         focusedDeskPosition.cardIndex < focusedDeskPosition.pileSize - 1,
-      hasDeskPiles: this.plugin.deskService.snapshot.piles.length > 0,
+      hasDeskPiles: this.focusablePiles.length > 0,
       hasExpandedPiles:
         this.plugin.deskService.snapshot.expandedPileIds.length > 0,
       hasFiledDeskCards: deskHasFiledCards(this.plugin.deskService.snapshot),
@@ -1454,20 +1459,46 @@ export class DeckView extends ItemView {
         );
         break;
       case "return-all-filed-cards":
-        if (
-          card !== null &&
-          this.cardFocus?.surface === "desk" &&
-          this.plugin.deskService.contains(card.file.path)
-        ) {
-          this.deckViewport.navigate(
-            card.path,
-            this.plugin.index.snapshot.filed,
-          );
-          this.assignCardFocus(deckCardFocus(card.path));
-        }
-        void this.plugin.deskService.clearFiledCards();
+        void this.returnAllFiledCards(card);
         break;
     }
+  }
+
+  private async returnAllFiledCards(card: FiledCard | null): Promise<void> {
+    const before = this.plugin.deskService.snapshot;
+    const names = namedPilesWithFiledCards(before);
+    if (names.length > 0 && !(await promptForConfirmation(
+      this.app,
+      "Return all filed cards?",
+      `This also takes the filed cards out of ${
+        names.map((name) => `“${name}”`).join(", ")
+      }. Named piles stay on the Desk, and no notes are deleted.`,
+      "Return cards",
+    ))) {
+      return;
+    }
+    if (returnTargetsChanged(before, this.plugin.deskService.snapshot)) {
+      new Notice("The piles changed. Review them before returning filed cards.");
+      return;
+    }
+    if (
+      card !== null &&
+      this.cardFocus?.surface === "desk" &&
+      this.plugin.deskService.contains(card.file.path)
+    ) {
+      this.deckViewport.navigate(
+        card.path,
+        this.plugin.index.snapshot.filed,
+      );
+      this.assignCardFocus(deckCardFocus(card.path));
+    }
+    await this.plugin.deskService.clearFiledCards();
+  }
+
+  /** Focus needs a card, so navigation passes over empty piles. */
+  private get focusablePiles(): readonly DeskPile[] {
+    return this.plugin.deskService.snapshot.piles.filter((pile) =>
+      pile.cards.length > 0);
   }
 
   async refresh(reason: DeckRefreshReason = "full"): Promise<void> {
@@ -1513,8 +1544,7 @@ export class DeckView extends ItemView {
     if (
       sourceSurface === "desk" &&
       deskPosition !== null &&
-      deskPosition.cardIndex > 0 &&
-      !this.plugin.deskService.isPileExpanded(deskPosition.pileId)
+      !deskCardIsShown(this.plugin.deskService.snapshot, file.path)
     ) {
       await this.plugin.deskService.setPileExpanded(deskPosition.pileId, true);
     }
@@ -1704,10 +1734,7 @@ export class DeckView extends ItemView {
       new Notice("Could not find the card on the Desk.");
       return;
     }
-    if (
-      position.cardIndex > 0 &&
-      !this.plugin.deskService.isPileExpanded(position.pileId)
-    ) {
+    if (!deskCardIsShown(this.plugin.deskService.snapshot, file.path)) {
       await this.plugin.deskService.setPileExpanded(position.pileId, true);
       position = this.plugin.deskService.positionOf(file.path);
       if (position === null) {

@@ -20,6 +20,7 @@ import { CanvasBridge } from "./canvas-bridge.js";
 import {
   cardIndexConfig,
   settingsRefreshImpact,
+  type SettingsRefreshImpact,
 } from "./card-index-config.js";
 import { CardIndexRuntime } from "./card-index-runtime.js";
 import { CardIndex } from "./card-index.js";
@@ -32,7 +33,9 @@ import {
   type DeckRefreshReason,
 } from "./deck-view.js";
 import { DeskCanvasService } from "./desk-canvas-service.js";
+import { DeskSaver } from "./desk-saver.js";
 import { DeskService } from "./desk-service.js";
+import { saveDesk } from "./desk-storage.js";
 import { FilingService } from "./filing-service.js";
 import { InlineEditRegistry } from "./inline-edit-registry.js";
 import { MetadataCacheWaiter } from "./metadata-cache-waiter.js";
@@ -49,11 +52,7 @@ import {
   type PluginDataWriteResult,
 } from "./plugin-data-writer.js";
 import type { SlipboxPluginData } from "./plugin-state.js";
-import {
-  DEFAULT_STATE,
-  loadPluginData,
-  type SlipboxPluginState,
-} from "./plugin-state.js";
+import { currentPluginData, loadPluginData } from "./plugin-state.js";
 import { SlipboxSettingTab } from "./settings-tab.js";
 import {
   DEFAULT_SETTINGS,
@@ -70,7 +69,6 @@ import {
 } from "./workspace-layout.js";
 
 export default class SlipboxPlugin extends Plugin {
-  state: SlipboxPluginState = DEFAULT_STATE;
   override settings: SlipboxSettings = DEFAULT_SETTINGS;
   index!: CardIndex;
 
@@ -78,10 +76,12 @@ export default class SlipboxPlugin extends Plugin {
   private cardSpreadSaveTimer: number | null = null;
   private startupDeckMode: DeckPositionMode | null = null;
   indexRuntime!: CardIndexRuntime;
-  private dataWriter!: SerializedPluginDataWriter<SlipboxPluginData>;
+  private dataWriter!: SerializedPluginDataWriter<void>;
+  private externalRead: Promise<SlipboxPluginData | null> | null = null;
   inlineEdits!: InlineEditRegistry<DeckView>;
   bookmarks!: BookmarkService;
   deskService!: DeskService;
+  private deskSaver!: DeskSaver;
   deskCanvas!: DeskCanvasService;
   cards!: CardService;
   filingService!: FilingService;
@@ -90,7 +90,6 @@ export default class SlipboxPlugin extends Plugin {
     const loadedData: unknown = await this.loadData();
     const { data, reset } = loadPluginData(loadedData);
     this.settings = data.settings;
-    this.state = data.state;
     this.index = new CardIndex(this.app, cardIndexConfig(this.settings));
     this.indexRuntime = new CardIndexRuntime(this.index, {
       schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
@@ -101,17 +100,25 @@ export default class SlipboxPlugin extends Plugin {
         new Notice(`Could not refresh the card index: ${errorMessage(error)}`);
       },
     });
-    this.dataWriter = new SerializedPluginDataWriter({
-      write: (pluginData) => this.saveData(pluginData),
+    this.dataWriter = new SerializedPluginDataWriter<void>({
+      write: () => this.writeState(),
       reportError: (error) => {
         new Notice(`Could not save Slipbox Desk state: ${errorMessage(error)}`);
       },
     });
+    const savedDesk = data.state.desk ?? null;
+    this.deskSaver = new DeskSaver(savedDesk, {
+      current: () => saveDesk(this.deskService.snapshot),
+      write: () => this.persistState(),
+      schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      cancelScheduled: (handle) => window.clearTimeout(handle as number),
+    });
     this.deskService = new DeskService({
       indexRuntime: this.indexRuntime,
       refreshViews: (reason) => this.refreshDeckViews(reason),
+      changed: () => this.deskSaver.changed(),
       notify: (message) => { new Notice(message); },
-    });
+    }, savedDesk);
     const cacheWaiter = new MetadataCacheWaiter<TFile>({
       current: (file, property) => {
         const value: unknown =
@@ -161,13 +168,10 @@ export default class SlipboxPlugin extends Plugin {
       settings: () => this.settings,
       notify: (message) => { new Notice(message); },
     });
-    this.bookmarks = new BookmarkService(this.state.bookmarks, {
+    this.bookmarks = new BookmarkService(data.state.bookmarks, {
       isAvailable: (path) => this.index.filedByPath(path) !== undefined,
       label: (path) => this.cards.filedLabel(path),
-      changed: (bookmarks) => {
-        this.state = { bookmarks };
-        this.refreshBookmarkUi();
-      },
+      changed: () => this.refreshBookmarkUi(),
       persist: () => this.persistState(),
       notify: (message) => { new Notice(message); },
     });
@@ -214,6 +218,7 @@ export default class SlipboxPlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("quit", (tasks) => {
         tasks.addPromise(this.inlineEdits.finishAll("quit"));
+        tasks.addPromise(this.deskSaver.flush());
       }),
     );
 
@@ -243,6 +248,7 @@ export default class SlipboxPlugin extends Plugin {
 
   override onunload(): void {
     void this.inlineEdits.finishAll("plugin-unload");
+    void this.deskSaver.flush();
     this.indexRuntime.dispose();
     if (this.cardSpreadSaveTimer !== null) {
       window.clearTimeout(this.cardSpreadSaveTimer);
@@ -309,13 +315,62 @@ export default class SlipboxPlugin extends Plugin {
     await Promise.all(saves);
   }
 
-  async updateSettings(value: SlipboxSettings): Promise<void> {
+  /**
+   * Obsidian calls this when a sync service or another program replaces the
+   * plugin data. Settings, bookmarks and piles share that file, so they are
+   * reloaded together; otherwise the next save would undo the other change.
+   */
+  override async onExternalSettingsChange(): Promise<void> {
+    const settings = this.settings;
+    const bookmarks = this.bookmarks.items;
+    const localDeskPending = this.deskSaver.pending;
+    const read = this.readExternalData();
+    this.externalRead = read;
+    const data = await read;
+    if (this.externalRead !== read) return;
+    this.externalRead = null;
+    if (data === null) return;
+
+    // Choose the saved copy before yielding to the index. A bookmark save
+    // while a previous render finishes must already carry these piles.
+    const { desk } = data.state;
+    const accepted = desk !== undefined && !localDeskPending && this.deskSaver.accept(desk);
+    const next = this.cardSpreadSaveTimer === null
+      ? data.settings
+      : { ...data.settings, cardSpread: this.settings.cardSpread };
+    const impact = this.settings === settings ? this.applySettings(next) : "none";
+    if (this.bookmarks.items === bookmarks) this.bookmarks.load(data.state.bookmarks);
+    await this.indexRuntime.refresh({
+      reason: impact === "ordering" ? "ordering" : "index",
+      afterReconcile: (snapshot) => {
+        if (accepted && this.deskSaver.isCurrent(desk)) {
+          this.deskService.restore(desk);
+          this.deskService.reconcile(snapshot);
+        }
+      },
+    });
+  }
+
+  private async readExternalData(): Promise<SlipboxPluginData | null> {
+    try {
+      return currentPluginData(await this.loadData());
+    } catch {
+      // The file may be half written. Obsidian reports its next change too.
+      return null;
+    }
+  }
+
+  /** Keep settings and index config aligned; callers persist and refresh. */
+  private applySettings(value: SlipboxSettings): SettingsRefreshImpact {
     const previousSettings = this.settings;
     this.settings = normalizeSettings(value);
-    const nextIndexConfig = cardIndexConfig(this.settings);
-    const impact = settingsRefreshImpact(previousSettings, this.settings);
-    // Keep settings and index config aligned before persistence yields to events.
-    this.indexRuntime.configure(nextIndexConfig);
+    this.indexRuntime.configure(cardIndexConfig(this.settings));
+    return settingsRefreshImpact(previousSettings, this.settings);
+  }
+
+  async updateSettings(value: SlipboxSettings): Promise<void> {
+    // Apply before persistence yields to events.
+    const impact = this.applySettings(value);
     await this.persistState();
     switch (impact) {
       case "none":
@@ -591,16 +646,28 @@ export default class SlipboxPlugin extends Plugin {
   }
 
   private persistState(): Promise<PluginDataWriteResult> {
-    return this.dataWriter.save({
+    return this.dataWriter.save();
+  }
+
+  private async writeState(): Promise<void> {
+    // Snapshot when the write actually starts. Wait only for data, never for
+    // view rendering, and include any newer read that arrived in the meantime.
+    while (this.externalRead !== null) await this.externalRead;
+    const write = this.deskSaver.beginWrite();
+    await this.saveData({
       schemaVersion: SLIPBOX_DATA_SCHEMA_VERSION,
       settings: this.settings,
-      state: this.state,
-    });
+      state: {
+        bookmarks: this.bookmarks.items,
+        ...(write.desk === null ? {} : { desk: write.desk }),
+      },
+    } satisfies SlipboxPluginData);
+    write.finish("saved");
   }
 
   private handleDeletedFile(file: TAbstractFile): void {
     this.inlineEdits.handlePathDeletion(file.path);
-    this.deskService.removePath(file.path);
+    // Sync can temporarily remove a note. Let the index mark its slot missing.
     for (const view of this.deckViews()) {
       view.handlePathDeletion(file.path);
     }

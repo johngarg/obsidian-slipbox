@@ -62,7 +62,7 @@ function fixture(address, duplicateAddresses = 'allowed') {
   const filingService = new FilingService({
     app, index, indexRuntime, cards, settings: () => settings,
     cacheWaiter: { waitFor: async () => true },
-    desk: { removePath() {} }, notify: message => events.push(message),
+    desk: { fileCard() {} }, notify: message => events.push(message),
   });
   const input = { ownerDocument: { activeElement: null } };
   const view = Object.assign(Object.create(DeckView.prototype), {

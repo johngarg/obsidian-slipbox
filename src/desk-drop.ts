@@ -1,5 +1,7 @@
 import {
   addUniqueCardToPile,
+  cardPosition,
+  moveCardBetweenPiles,
   pileTopCard,
   placeFiledCardAtPosition,
   type DeskPile,
@@ -162,6 +164,43 @@ export function resolveDeckCardDrop(
       ),
       pileId: target.pileId,
     };
+}
+
+/** The row of the Piles sidebar beneath the pointer, if it is uncovered. */
+export function pileRowAtPoint(
+  elements: readonly Element[],
+): HTMLElement | null {
+  return elements[0]?.closest<HTMLElement>(
+    ".slipbox-piles-row[data-pile-id]",
+  ) ?? null;
+}
+
+/**
+ * Put a card at the end of the pile whose sidebar row it was dropped on. A card
+ * from another pile moves there; a card already in the pile stays where it is.
+ */
+export function resolvePileRowDrop(
+  state: DeskState,
+  cardRef: string,
+  pileId: string,
+): ResolvedDeckCardDrop | null {
+  const source = cardPosition(state, cardRef);
+  if (source === null) {
+    return resolveDeckCardDrop(state, cardRef, { kind: "pile", pileId });
+  }
+  const pile = state.piles.find((candidate) => candidate.id === pileId);
+  if (pile === undefined || source.pileId === pileId) {
+    return null;
+  }
+  return {
+    state: moveCardBetweenPiles(state, cardRef, pileId),
+    focusPath: deckCardPileDropFocusPath(
+      pile,
+      cardRef,
+      state.expandedPileIds.includes(pileId),
+    ),
+    pileId,
+  };
 }
 
 /**

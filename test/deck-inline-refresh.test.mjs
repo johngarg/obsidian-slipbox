@@ -56,7 +56,7 @@ async function subject(t, filed = true) {
   });
   const view = new DeckView({}, {
     settings, index, inlineEdits, cards: new CardService({ app, settings: () => settings }),
-    deskService, bookmarks: { items: [], at: () => undefined },
+    pileFocusChanged() {}, deskService, bookmarks: { items: [], at: () => undefined },
   });
   t.after(async () => { await view.onClose(); await window.happyDOM.abort(); });
   const publish = () => {

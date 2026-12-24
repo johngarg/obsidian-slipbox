@@ -2737,3 +2737,184 @@ button.slipbox-card-color-choice.is-no-color::after {
   top: calc(var(--slipbox-branch-active-y, 50%) - var(--slipbox-branch-owner-height) / 2);
   right: -36px;
 }
+
+/* Piles sidebar */
+.view-content.slipbox-piles-view {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.slipbox-piles-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-1) var(--size-4-4);
+}
+
+.slipbox-piles-title {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.slipbox-piles-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: var(--size-4-1) var(--size-4-2) var(--size-4-4);
+  overflow-y: auto;
+}
+
+.slipbox-piles-empty {
+  padding: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.slipbox-piles-view button.slipbox-piles-row {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-3);
+  width: 100%;
+  height: auto;
+  padding: var(--size-4-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  color: var(--text-normal);
+  background: transparent;
+  box-shadow: none;
+  font-weight: var(--font-normal);
+  text-align: start;
+  white-space: nowrap;
+  cursor: var(--cursor);
+  user-select: none;
+}
+
+.slipbox-piles-view button.slipbox-piles-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-row:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-unfiled {
+  border: 1px dashed var(--background-modifier-border-hover);
+  margin-bottom: 2px;
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-active {
+  background: var(--background-modifier-active-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-card-drop-target {
+  border: 1px solid var(--interactive-accent);
+  background: var(--background-modifier-active-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-dragging {
+  opacity: 0.5;
+}
+
+.slipbox-piles-row.is-insert-before::after,
+.slipbox-piles-row.is-insert-after::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--interactive-accent);
+}
+
+.slipbox-piles-row.is-insert-before::after {
+  top: -3px;
+}
+
+.slipbox-piles-row.is-insert-after::after {
+  bottom: -3px;
+}
+
+/* A small card with its count; more than one card shows an edge behind it. */
+.slipbox-piles-thumbnail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 23px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: 3px;
+  color: var(--text-muted);
+  background: var(--background-primary);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.slipbox-piles-row.is-stacked .slipbox-piles-thumbnail {
+  box-shadow:
+    2px -2px 0 -1px var(--background-primary),
+    2px -2px 0 0 var(--background-modifier-border-hover);
+}
+
+.slipbox-piles-row.is-unfiled .slipbox-piles-thumbnail,
+.slipbox-piles-row.is-empty .slipbox-piles-thumbnail {
+  border-style: dashed;
+}
+
+.slipbox-piles-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.slipbox-piles-name,
+.slipbox-piles-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slipbox-piles-name {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  line-height: 1.35;
+}
+
+.slipbox-piles-row.is-unnamed .slipbox-piles-name,
+.slipbox-piles-detail {
+  color: var(--text-muted);
+}
+
+.slipbox-piles-detail {
+  font-size: var(--font-ui-smaller);
+  line-height: 1.35;
+}
+
+/* Follows the pointer once a dragged card has left the Desk pane. */
+.slipbox-drag-label {
+  position: fixed;
+  z-index: var(--layer-dragged-item, 60);
+  max-width: 260px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}

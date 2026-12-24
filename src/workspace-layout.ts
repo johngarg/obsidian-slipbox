@@ -29,6 +29,39 @@ export function defaultPilePosition(
   };
 }
 
+/** Room around a pile that has been brought into view, including its label. */
+export const PILE_REVEAL_MARGIN_PX = 32;
+
+/**
+ * How far to pan so that a pile can be seen. An axis on which it is already
+ * visible does not move; otherwise the pile is centred, or shows its start when
+ * it is larger than the workspace.
+ */
+export function panToRevealPile(
+  pile: PileLayoutBounds,
+  workspace: PileLayoutBounds,
+  margin = PILE_REVEAL_MARGIN_PX,
+): DeskPilePosition {
+  const axis = (
+    start: number,
+    size: number,
+    viewStart: number,
+    viewSize: number,
+  ): number => {
+    if (size + 2 * margin > viewSize) {
+      return viewStart + margin - start;
+    }
+    return start >= viewStart + margin &&
+        start + size <= viewStart + viewSize - margin
+      ? 0
+      : viewStart + viewSize / 2 - (start + size / 2);
+  };
+  return {
+    x: axis(pile.left, pile.width, workspace.left, workspace.width),
+    y: axis(pile.top, pile.height, workspace.top, workspace.height),
+  };
+}
+
 interface PileLayoutBounds {
   readonly left: number;
   readonly top: number;

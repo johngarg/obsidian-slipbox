@@ -147,13 +147,11 @@ export class DeskService {
     await this.environment.refreshViews();
   }
 
-  async addNamedPile(name: string, position?: DeskPilePosition): Promise<void> {
-    await this.replace(createNamedPile(
-      this.current,
-      this.createPileId(),
-      name,
-      position,
-    ));
+  /** Return the new pile's ID. */
+  async addNamedPile(name: string, position?: DeskPilePosition): Promise<string> {
+    const id = this.createPileId();
+    await this.replace(createNamedPile(this.current, id, name, position));
+    return id;
   }
 
   /** Pass null to remove the name, which also removes an empty pile. */

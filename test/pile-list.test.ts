@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { pileRowAtPoint, resolvePileRowDrop } from "../src/desk-drop.js";
+import type { DeskPile, DeskState } from "../src/desk-state.js";
+import { movePileBeside } from "../src/desk-state.js";
+import { adjacentPileRow, pileRowDropTarget, pileRows } from "../src/pile-list.js";
+import { panToRevealPile } from "../src/workspace-layout.js";
+
+const card = (cardRef: string, kind: "filed" | "unfiled" = "filed") => ({ cardRef, kind });
+const pile = (id: string, paths: string[], more: Partial<DeskPile> = {}): DeskPile => ({
+  id, cards: paths.map((path) => card(path)), ...more,
+});
+const desk = (piles: DeskPile[], unfiledPileId: string | null = null): DeskState => ({
+  piles, expandedPileIds: [], unfiledPileId,
+});
+const text = {
+  unfiledLabel: "Inbox",
+  address: (path: string) => path.startsWith("U") ? undefined : path.toLowerCase(),
+  title: (path: string) => `Title of ${path}`,
+};
+const ids = (state: DeskState) => state.piles.map(({ id }) => id).join("");
+
+describe("pileRows", () => {
+  test("shows Unfiled first and keeps every pile's own number", () => {
+    const rows = pileRows(desk([
+      pile("a", ["A1", "A2"]),
+      pile("u", ["U1", "U2"]),
+      pile("d", ["D1"], { name: "Draft" }),
+    ], "u"), text);
+    assert.deepEqual(rows.map(({ id, number, label, count, detail }) =>
+      [id, number, label, count, detail]), [
+      ["u", 2, "Inbox", 2, "Title of U1"],
+      ["a", 1, "Pile 1", 2, "a1 · a2"],
+      ["d", 3, "Draft", 1, "d1"],
+    ]);
+    assert.deepEqual(rows.map(({ named, unfiled }) => [named, unfiled]), [
+      [false, true], [false, false], [true, false],
+    ]);
+  });
+
+  test("uses the visible card's title when no card has an address", () => {
+    const [row] = pileRows(desk([pile("a", ["U1", "U2"], { top: "U2" })]), text);
+    assert.equal(row?.detail, "Title of U2");
+  });
+
+  test("describes empty piles, missing notes and very large piles", () => {
+    const missing = [{ card: card("X"), after: null }];
+    const rows = pileRows(desk([
+      pile("a", [], { name: "Empty one" }),
+      pile("b", [], { name: "Waiting", missing }),
+      pile("c", ["C1"], { missing: [...missing, { card: card("Y"), after: null }] }),
+      pile("d", Array.from({ length: 300 }, (_, index) => `D${index}`)),
+    ]), text);
+    assert.deepEqual(rows.slice(0, 3).map(({ detail }) => detail), [
+      "Empty", "1 note not found", "2 notes not found · c1",
+    ]);
+    assert.equal(rows[3]?.count, 300);
+    assert.equal(rows[3]?.detail.split(" · ").length, 12);
+  });
+});
+
+describe("reordering", () => {
+  test("a pile lands beside its neighbour in either direction", () => {
+    const state = desk(["a", "b", "c", "d"].map((id) => pile(id, [id])));
+    assert.equal(ids(movePileBeside(state, "a", "c", "before")), "bacd");
+    assert.equal(ids(movePileBeside(state, "a", "c", "after")), "bcad");
+    assert.equal(ids(movePileBeside(state, "d", "b", "before")), "adbc");
+    assert.equal(ids(movePileBeside(state, "d", "b", "after")), "abdc");
+    for (const [id, neighbour, side] of [
+      ["a", "a", "after"], ["a", "b", "before"], ["b", "a", "after"],
+      ["a", "gone", "after"], ["gone", "a", "after"],
+    ] as const) {
+      assert.equal(movePileBeside(state, id, neighbour, side), state);
+    }
+  });
+
+  test("moving up and down follows the list wherever Unfiled lies", () => {
+    for (const order of ["uabc", "aubc", "abuc", "abcu"]) {
+      const start = desk([...order].map((id) => pile(id, [id])), "u");
+      const listed = (state: DeskState) => pileRows(state, text).map(({ id }) => id).join("");
+      const move = (state: DeskState, id: string, direction: -1 | 1) => {
+        const neighbour = adjacentPileRow(pileRows(state, text), id, direction);
+        assert.ok(neighbour);
+        return movePileBeside(state, id, neighbour.id, neighbour.side);
+      };
+      assert.equal(listed(start), "uabc");
+      assert.equal(listed(move(start, "a", 1)), "ubac", order);
+      assert.equal(listed(move(start, "c", -1)), "uacb", order);
+      const rows = pileRows(start, text);
+      assert.equal(adjacentPileRow(rows, "a", -1), null);
+      assert.equal(adjacentPileRow(rows, "c", 1), null);
+      assert.equal(adjacentPileRow(rows, "u", 1), null);
+    }
+  });
+
+  test("a dragged row lands before the next middle, or after the last row", () => {
+    const rows = [{ id: "a", middle: 10 }, { id: "b", middle: 30 }];
+    assert.deepEqual(pileRowDropTarget(5, rows), { id: "a", side: "before" });
+    assert.deepEqual(pileRowDropTarget(15, rows), { id: "b", side: "before" });
+    assert.deepEqual(pileRowDropTarget(35, rows), { id: "b", side: "after" });
+    assert.equal(pileRowDropTarget(5, []), null);
+  });
+});
+
+describe("resolvePileRowDrop", () => {
+  const state = desk([pile("a", ["A", "B"]), pile("b", ["C"], { name: "Draft" })]);
+
+  test("adds a new card and moves one from another pile to the end", () => {
+    const added = resolvePileRowDrop(state, "N", "a");
+    assert.deepEqual(added?.state.piles[0]?.cards.map((c) => c.cardRef), ["A", "B", "N"]);
+    // The pile is closed, so focus stays on the card it shows.
+    assert.equal(added?.focusPath, "A");
+    const moved = resolvePileRowDrop(state, "A", "b");
+    assert.deepEqual(moved?.state.piles.map((p) => p.cards.map((c) => c.cardRef)), [["B"], ["C", "A"]]);
+    const open = resolvePileRowDrop({ ...state, expandedPileIds: ["b"] }, "A", "b");
+    assert.equal(open?.focusPath, "A");
+  });
+
+  test("does nothing for the card's own pile or one that is gone", () => {
+    assert.equal(resolvePileRowDrop(state, "A", "a"), null);
+    assert.equal(resolvePileRowDrop(state, "A", "gone"), null);
+    assert.equal(resolvePileRowDrop(state, "N", "gone"), null);
+  });
+
+  test("only the topmost element can be the target", () => {
+    const row = { closest: () => row } as unknown as HTMLElement;
+    const cover = { closest: () => null } as unknown as Element;
+    assert.equal(pileRowAtPoint([row]), row);
+    assert.equal(pileRowAtPoint([cover, row]), null);
+    assert.equal(pileRowAtPoint([]), null);
+  });
+});
+
+describe("panToRevealPile", () => {
+  const workspace = { left: 100, top: 50, width: 1000, height: 800 };
+  const at = (left: number, top: number, width = 300, height = 200) =>
+    panToRevealPile({ left, top, width, height }, workspace);
+
+  test("leaves a visible pile alone and moves only the axis that needs it", () => {
+    assert.deepEqual(at(400, 300), { x: 0, y: 0 });
+    assert.deepEqual(at(5000, 300), { x: -4550, y: 0 });
+    assert.deepEqual(at(400, -900), { x: 0, y: 1250 });
+    // Touching the edge hides the pile's name.
+    assert.deepEqual(at(400, 50), { x: 0, y: 300 });
+  });
+
+  test("shows the start of a pile that is larger than the workspace", () => {
+    assert.deepEqual(at(-2000, 300, 3000), { x: 2132, y: 0 });
+    assert.deepEqual(at(132, 300, 3000), { x: 0, y: 0 });
+  });
+});

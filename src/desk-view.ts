@@ -23,7 +23,9 @@ import {
   cardDropTargetPile,
   coveredDeskDragTarget,
   pileHeaderPositionAtWorkspacePoint,
+  pileRowAtPoint,
   pilePositionAtWorkspacePoint,
+  resolvePileRowDrop,
 } from "./desk-drop.js";
 import { isDeskCardFocusTarget } from "./desk-focus.js";
 import { DeskPreviews } from "./desk-previews.js";
@@ -54,6 +56,7 @@ import {
 } from "./filing-editor.js";
 import type { FilingSessionSnapshot } from "./filing-session.js";
 import { promptForConfirmation, promptForText } from "./modals.js";
+import { PileRowDropCue } from "./pile-row-drop.js";
 import {
   addPileMenuItems,
   addPileOrderingMenuItems,
@@ -64,7 +67,7 @@ import {
   beginThresholdPointerDrag,
 } from "./pointer-drag.js";
 import type { SlipboxAction, SlipboxSettings } from "./settings.js";
-import { automaticPileWorkspacePosition } from "./workspace-layout.js";
+import { automaticPileWorkspacePosition, panToRevealPile } from "./workspace-layout.js";
 
 const DRAG_THRESHOLD_PX = 5;
 const DESK_SINGLE_CLICK_DELAY_MS = 320;
@@ -118,6 +121,7 @@ export class DeskRenderer {
   private workspaceEl: HTMLElement | null = null;
   private renderedState: DeskState | null = null;
   private headerObserver: IntersectionObserver | null = null;
+  private readonly rowCue = new PileRowDropCue();
   private readonly nearbyHeaders = new Set<string>();
   private priorityHeader: string | null = null;
   private readonly cardHeaderButtonControllers = new Map<string, CardHeaderButtonController>();
@@ -169,6 +173,7 @@ export class DeskRenderer {
   clear(): void {
     this.headerObserver?.disconnect();
     this.headerObserver = null;
+    this.rowCue.clear();
     this.nearbyHeaders.clear();
     this.priorityHeader = null;
     this.renderedState = null;
@@ -423,6 +428,17 @@ export class DeskRenderer {
     this.plugin.deskService.initializePilePositions(positions);
     applyStoredPositions();
     return this.unpositionedPiles.size === 0;
+  }
+
+  /** Where to pan to see a pile, or null while the pile cannot be measured. */
+  panToPile(pileId: string): DeskPilePosition | null {
+    const stage = this.workspaceEl;
+    const element = Array.from(this.pilesAnchorEl?.children ?? []).find(
+      (child) => child.getAttribute("data-pile-id") === pileId,
+    );
+    if (stage === null || element === undefined || this.unpositionedPiles.has(pileId) ||
+      stage.clientWidth <= 0 || stage.clientHeight <= 0) return null;
+    return panToRevealPile(element.getBoundingClientRect(), stage.getBoundingClientRect());
   }
 
   private applyPilePosition(element: HTMLElement, position: DeskPilePosition): void {
@@ -1225,10 +1241,28 @@ export class DeskRenderer {
           },
           onDragMove: (moveEvent, dx, dy) => {
             element.style.translate = `${dx}px ${dy}px`;
-            this.updateCardDropCues(moveEvent, pile.id, element);
+            this.updateCardDropCues(moveEvent, pile.id, element, card.cardRef);
           },
           onDrop: (upEvent) => {
             this.suppressClickUntil = upEvent.win.performance.now() + 400;
+            const rowPileId = pileRowAtPoint(this.elementsBelowPoint(
+              upEvent.clientX,
+              upEvent.clientY,
+              element,
+            ))?.dataset.pileId;
+            if (rowPileId !== undefined) {
+              const result = resolvePileRowDrop(
+                this.plugin.deskService.snapshot,
+                card.cardRef,
+                rowPileId,
+              );
+              this.clearDropCues();
+              if (result !== null) {
+                this.actions.focusDeskCard(result.focusPath, result.pileId);
+                void this.plugin.deskService.replace(result.state);
+              }
+              return;
+            }
             const next = this.cardDropState(
               card.cardRef,
               pile.id,
@@ -1434,13 +1468,23 @@ export class DeskRenderer {
     event: PointerEvent,
     sourcePileId: string,
     dragged: HTMLElement,
+    cardRef: string,
   ): void {
-    this.clearDropCues(dragged);
+    this.clearPileCues(dragged);
     const elements = this.elementsBelowPoint(
       event.clientX,
       event.clientY,
       dragged,
     );
+    if (this.workspaceEl !== null) {
+      this.rowCue.update(
+        this.workspaceEl,
+        this.cardLabel(cardRef),
+        { x: event.clientX, y: event.clientY, elements },
+        this.plugin.deskService.snapshot,
+        cardRef,
+      );
+    }
     const targetPile = cardDropTargetPile(elements, sourcePileId);
     if (targetPile === null) {
       return;
@@ -1537,7 +1581,19 @@ export class DeskRenderer {
     };
   }
 
+  private cardLabel(cardRef: string): string {
+    const file = this.plugin.index.fileAtPath(cardRef);
+    return file === undefined || this.plugin.index.filedByFile(file) !== undefined
+      ? this.plugin.cards.filedLabel(cardRef)
+      : this.plugin.cards.title(file);
+  }
+
   private clearDropCues(except?: HTMLElement): void {
+    this.clearPileCues(except);
+    this.rowCue.clear();
+  }
+
+  private clearPileCues(except?: HTMLElement): void {
     this.rootEl?.querySelectorAll<HTMLElement>(
       ".is-dragging, .is-merge-target, .is-reorder-target, " +
       ".is-card-drop-target, .is-insertion-target",

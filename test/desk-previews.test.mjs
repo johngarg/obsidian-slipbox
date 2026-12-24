@@ -80,7 +80,7 @@ function fixture(t, count, { observe = true, render } = {}) {
   const deskService = new api.DeskService({ async refreshViews() {}, changed() {} });
   deskService.reconcile(index.snapshot);
   const pile = deskService.snapshot.piles[0];
-  const plugin = { app, settings, cards, index, deskService };
+  const plugin = { pileFocusChanged() {}, app, settings, cards, index, deskService };
   const view = Object.assign(Object.create(api.DeckView.prototype), {
     plugin, stageEl: stage, renderedCards: [], deckViewport: { anchorPath: null },
     viewedCard: { cardEl: null }, viewedCardSession: { snapshot: null, isViewing: () => false }

@@ -456,6 +456,27 @@ export function movePileToOrdinalBoundary(
     : reorderPiles(state, fromIndex, toIndex);
 }
 
+/**
+ * Put a pile directly before or after another in the Desk order. That order
+ * numbers the piles and decides which is drawn on top. The list of piles shows
+ * Unfiled out of place, so moves name a neighbour instead of an index.
+ */
+export function movePileBeside(
+  state: DeskState,
+  pileId: string,
+  neighbourId: string,
+  side: "before" | "after",
+): DeskState {
+  const from = state.piles.findIndex((pile) => pile.id === pileId);
+  const neighbour = state.piles.findIndex((pile) => pile.id === neighbourId);
+  if (from < 0 || neighbour < 0 || from === neighbour) {
+    return state;
+  }
+  // The pile is taken out first, which moves later piles one place back.
+  const to = neighbour + (side === "after" ? 1 : 0) - (from < neighbour ? 1 : 0);
+  return to === from ? state : reorderPiles(state, from, to);
+}
+
 export function setPilePosition(
   state: DeskState,
   pileId: string,

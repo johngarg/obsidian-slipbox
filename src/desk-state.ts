@@ -1,4 +1,5 @@
 import { fnv1a } from "./hash.js";
+import { pathIsAtOrBelow, renamePathReference } from "./path-reference.js";
 
 export type DeskCardKind = "filed" | "unfiled";
 
@@ -11,9 +12,23 @@ export interface DeskCardCandidate extends DeskCard {
   readonly modifiedTime: number;
 }
 
+/** A card whose note is unavailable, for example because it has not synced yet. */
+export interface MissingDeskCard {
+  readonly card: DeskCard;
+  /** The card before it in the complete pile, or null at the start. */
+  readonly after: string | null;
+}
+
 export interface DeskPile {
   readonly id: string;
+  /** Named piles remain on the Desk when empty. */
+  readonly name?: string;
+  /** Cards with an available note, in pile order. */
   readonly cards: readonly DeskCard[];
+  /** Cards waiting for their note, in pile order. See `pileSequence`. */
+  readonly missing?: readonly MissingDeskCard[];
+  /** The card shown while the pile is closed. Session only; defaults to the first. */
+  readonly top?: string;
   readonly position?: DeskPilePosition;
 }
 
@@ -42,6 +57,105 @@ export const EMPTY_DESK: DeskState = {
   expandedPileIds: [],
   unfiledPileId: null,
 };
+
+/** The complete order of a pile, with unavailable cards back in their places. */
+export function pileSequence(
+  pile: Pick<DeskPile, "cards" | "missing">,
+): readonly DeskCard[] {
+  if (pile.missing === undefined) {
+    return pile.cards;
+  }
+  const sequence = [...pile.cards];
+  for (const { card, after } of pile.missing) {
+    const previous = after === null
+      ? -1
+      : sequence.findIndex((candidate) => candidate.cardRef === after);
+    sequence.splice(
+      after !== null && previous < 0 ? sequence.length : previous + 1,
+      0,
+      card,
+    );
+  }
+  return sequence;
+}
+
+/** The card a closed pile shows. Browsing a closed pile never changes its order. */
+export function pileTopCard(
+  pile: Pick<DeskPile, "cards" | "top">,
+): DeskCard | undefined {
+  return pile.cards.find((card) => card.cardRef === pile.top) ?? pile.cards[0];
+}
+
+/** True when a card is visible: its pile is open, or it is on top of a closed one. */
+export function deskCardIsShown(state: DeskState, cardRef: string): boolean {
+  const position = cardPosition(state, cardRef);
+  const pile = position === null ? undefined : state.piles[position.pileIndex];
+  return pile !== undefined && (
+    state.expandedPileIds.includes(pile.id) ||
+    pileTopCard(pile)?.cardRef === cardRef
+  );
+}
+
+/** The user-facing name of a pile, falling back to its place on the Desk. */
+export function pileLabel(state: DeskState, pileId: string): string {
+  const index = state.piles.findIndex((pile) => pile.id === pileId);
+  return state.piles[index]?.name ??
+    (pileId === state.unfiledPileId ? "Unfiled" : `Pile ${index + 1}`);
+}
+
+export function createNamedPile(
+  state: DeskState,
+  pileId: string,
+  name: string,
+  position?: DeskPilePosition,
+): DeskState {
+  const trimmed = name.trim();
+  if (
+    trimmed === "" ||
+    pileId === "" ||
+    state.piles.some((pile) => pile.id === pileId)
+  ) {
+    return state;
+  }
+  const next = {
+    ...state,
+    piles: [...state.piles, { id: pileId, name: trimmed, cards: [] }],
+  };
+  return position === undefined ? next : setPilePosition(next, pileId, position);
+}
+
+/** Name a pile, or pass null to remove its name. The Unfiled pile has no name. */
+export function namePile(
+  state: DeskState,
+  pileId: string,
+  name: string | null,
+): DeskState {
+  const pile = state.piles.find((candidate) => candidate.id === pileId);
+  const trimmed = name?.trim();
+  if (
+    pile === undefined ||
+    pileId === state.unfiledPileId ||
+    trimmed === "" ||
+    pile.name === trimmed
+  ) {
+    return state;
+  }
+  const { name: _previous, ...unnamed } = pile;
+  return replacePile(
+    state,
+    trimmed === undefined ? unnamed : { ...unnamed, name: trimmed },
+  );
+}
+
+/** Forget the cards of a pile whose notes are unavailable. */
+export function removeMissingCards(state: DeskState, pileId: string): DeskState {
+  const pile = state.piles.find((candidate) => candidate.id === pileId);
+  if (pile?.missing === undefined) {
+    return state;
+  }
+  const { missing: _missing, ...remaining } = pile;
+  return replacePile(state, remaining);
+}
 
 export function createPile(
   state: DeskState,
@@ -94,10 +208,10 @@ export function addUniqueCardToPile(
 export function removeCard(state: DeskState, cardRef: string): DeskState {
   return cleanDesk({
     ...state,
-    piles: state.piles.map((pile) => ({
-      ...pile,
-      cards: pile.cards.filter((card) => card.cardRef !== cardRef),
-    })),
+    piles: state.piles.map((pile) => filterPile(
+      pile,
+      (card) => card.cardRef !== cardRef,
+    )),
   });
 }
 
@@ -128,32 +242,22 @@ export function moveCardWithinPile(
   return cleanDesk({ ...state, piles });
 }
 
-/** Rotate a pile so its previous or next card becomes the visible top card. */
+/** Show the previous or next card of a closed pile without reordering it. */
 export function cyclePileTopCard(
   state: DeskState,
   pileId: string,
   direction: -1 | 1,
 ): DeskState {
-  const pileIndex = state.piles.findIndex((pile) => pile.id === pileId);
-  const pile = state.piles[pileIndex];
+  const pile = state.piles.find((candidate) => candidate.id === pileId);
   if (pile === undefined || pile.cards.length < 2) {
     return state;
   }
-  const cards = [...pile.cards];
-  if (direction === 1) {
-    const top = cards.shift();
-    if (top !== undefined) {
-      cards.push(top);
-    }
-  } else {
-    const previous = cards.pop();
-    if (previous !== undefined) {
-      cards.unshift(previous);
-    }
-  }
-  const piles = [...state.piles];
-  piles[pileIndex] = { ...pile, cards };
-  return { ...state, piles };
+  const current = pile.cards.findIndex((card) =>
+    card.cardRef === pileTopCard(pile)?.cardRef);
+  const next = pile.cards[
+    (current + direction + pile.cards.length) % pile.cards.length
+  ]!;
+  return replacePile(state, { ...pile, top: next.cardRef });
 }
 
 export function moveCardBetweenPiles(
@@ -238,8 +342,8 @@ export function splitCardIntoNewPile(
   const sourcePileId = source.pileId;
   const insertAt = pileIndex ?? source.pileIndex + 1;
   const withoutCard = removeCard(state, cardRef);
-  const adjustedIndex = state.piles[source.pileIndex]!.cards.length === 1 &&
-      insertAt > source.pileIndex
+  const adjustedIndex = insertAt > source.pileIndex &&
+      !withoutCard.piles.some((pile) => pile.id === sourcePileId)
     ? insertAt - 1
     : insertAt;
   const next = createPile(withoutCard, newPileId, [card], adjustedIndex);
@@ -249,6 +353,21 @@ export function splitCardIntoNewPile(
     : next;
 }
 
+/** True when merging would discard the name of the pile being moved. */
+export function mergeLosesName(
+  state: DeskState,
+  sourcePileId: string,
+  targetPileId: string,
+): boolean {
+  const source = state.piles.find((pile) => pile.id === sourcePileId);
+  const target = state.piles.find((pile) => pile.id === targetPileId);
+  return source?.name !== undefined &&
+    target !== undefined &&
+    source !== target &&
+    (target.name !== undefined || target.id === state.unfiledPileId);
+}
+
+/** Append a pile to another, keeping the source name when the target has none. */
 export function mergePiles(
   state: DeskState,
   sourcePileId: string,
@@ -264,14 +383,21 @@ export function mergePiles(
   if (source === undefined || target === undefined) {
     return state;
   }
+  const missing = missingRefs([source, target]);
+  const merged = arrangePile(
+    target.name === undefined &&
+        source.name !== undefined &&
+        targetPileId !== state.unfiledPileId
+      ? { ...target, name: source.name }
+      : target,
+    [...pileSequence(target), ...pileSequence(source)],
+    (card) => missing.has(card.cardRef),
+  );
   const piles = state.piles.flatMap((pile): DeskPile[] => {
     if (pile.id === sourcePileId) {
       return [];
     }
-    if (pile.id === targetPileId) {
-      return [{ ...pile, cards: [...pile.cards, ...source.cards] }];
-    }
-    return [pile];
+    return [pile.id === targetPileId ? merged : pile];
   });
   return cleanDesk({
     ...state,
@@ -385,7 +511,7 @@ export function clearFiledCardsFromPile(
   return cleanDesk({
     ...state,
     piles: state.piles.map((pile) => pile.id === pileId
-      ? { ...pile, cards: pile.cards.filter((card) => card.kind === "unfiled") }
+      ? filterPile(pile, (card) => card.kind === "unfiled")
       : pile),
   });
 }
@@ -393,11 +519,31 @@ export function clearFiledCardsFromPile(
 export function clearFiledCardsFromDesk(state: DeskState): DeskState {
   return cleanDesk({
     ...state,
-    piles: state.piles.map((pile) => ({
-      ...pile,
-      cards: pile.cards.filter((card) => card.kind === "unfiled"),
-    })),
+    piles: state.piles.map((pile) => filterPile(
+      pile,
+      (card) => card.kind === "unfiled",
+    )),
   });
+}
+
+/** Filing keeps a card in a named pile and returns it to the Deck from any other. */
+export function fileDeskCard(state: DeskState, cardRef: string): DeskState {
+  const pile = state.piles.find((candidate) =>
+    pileSequence(candidate).some((card) => card.cardRef === cardRef));
+  if (pile === undefined) {
+    return state;
+  }
+  if (pile.name === undefined) {
+    return removeCard(state, cardRef);
+  }
+  const missing = missingRefs([pile]);
+  return replacePile(state, arrangePile(
+    pile,
+    pileSequence(pile).map((card) => card.cardRef === cardRef
+      ? { cardRef, kind: "filed" }
+      : card),
+    (card) => missing.has(card.cardRef),
+  ));
 }
 
 export function renameDeskPath(
@@ -405,68 +551,83 @@ export function renameDeskPath(
   oldPath: string,
   newPath: string,
 ): DeskState {
-  const prefix = `${oldPath.replace(/\/$/, "")}/`;
   const seen = new Set<string>();
   return cleanDesk({
     ...state,
-    piles: state.piles.map((pile) => ({
-      ...pile,
-      cards: pile.cards.flatMap((card): DeskCard[] => {
-        const cardRef = card.cardRef === oldPath
-          ? newPath
-          : card.cardRef.startsWith(prefix)
-            ? `${newPath.replace(/\/$/, "")}/${card.cardRef.slice(prefix.length)}`
-            : card.cardRef;
+    piles: state.piles.map((pile) => {
+      const missing = missingRefs([pile]);
+      const renamedMissing = new Set<string>();
+      const sequence = pileSequence(pile).flatMap((card): DeskCard[] => {
+        const cardRef = renamePathReference(card.cardRef, oldPath, newPath);
         if (cardRef === "" || seen.has(cardRef)) {
           return [];
         }
         seen.add(cardRef);
+        if (missing.has(card.cardRef)) {
+          renamedMissing.add(cardRef);
+        }
         return [{ ...card, cardRef }];
-      }),
-    })),
+      });
+      return arrangePile(
+        pile.top === undefined
+          ? pile
+          : { ...pile, top: renamePathReference(pile.top, oldPath, newPath) },
+        sequence,
+        (card) => renamedMissing.has(card.cardRef),
+      );
+    }),
   });
 }
 
 export function removeDeskPath(state: DeskState, path: string): DeskState {
-  const prefix = `${path.replace(/\/$/, "")}/`;
   return cleanDesk({
     ...state,
-    piles: state.piles.map((pile) => ({
-      ...pile,
-      cards: pile.cards.filter(
-        (card) => card.cardRef !== path && !card.cardRef.startsWith(prefix),
-      ),
-    })),
+    piles: state.piles.map((pile) => filterPile(
+      pile,
+      (card) => !pathIsAtOrBelow(card.cardRef, path),
+    )),
   });
 }
 
-export function pruneDeskCards(
+/**
+ * Match every pile to the available cards. A card without an available note
+ * keeps its place until the note returns, because it may still be syncing or
+ * waiting to be indexed. A newly filed card leaves the Desk unless its pile is
+ * named.
+ */
+export function matchDeskCards(
   state: DeskState,
-  eligibleCards: readonly DeskCard[],
+  availableCards: readonly DeskCard[],
 ): DeskState {
-  const eligible = new Map(
-    eligibleCards
+  const available = new Map(
+    availableCards
       .filter((card) => card.cardRef !== "")
       .map((card) => [card.cardRef, card.kind] as const),
   );
+  const shown = new Set(allDeskCardRefs(state));
   const seen = new Set<string>();
   return cleanDesk({
     ...state,
-    piles: state.piles.map((pile) => ({
-      ...pile,
-      cards: pile.cards.flatMap((card): DeskCard[] => {
-        const kind = eligible.get(card.cardRef);
+    piles: state.piles.map((pile) => {
+      const missing = missingRefs([pile]);
+      const sequence = pileSequence(pile).flatMap((card): DeskCard[] => {
+        const kind = available.get(card.cardRef);
         if (
-          kind === undefined ||
           seen.has(card.cardRef) ||
-          (card.kind === "unfiled" && kind === "filed")
+          (missing.has(card.cardRef) && shown.has(card.cardRef)) ||
+          (card.kind === "unfiled" && kind === "filed" && pile.name === undefined)
         ) {
           return [];
         }
         seen.add(card.cardRef);
-        return [{ cardRef: card.cardRef, kind }];
-      }),
-    })),
+        return [{ cardRef: card.cardRef, kind: kind ?? card.kind }];
+      });
+      return arrangePile(
+        pile,
+        sequence,
+        (card) => !available.has(card.cardRef),
+      );
+    }),
   });
 }
 
@@ -476,25 +637,23 @@ export function reconcileDesk(
   newUnfiledPileId: string,
 ): DeskState {
   const eligible = uniqueCandidates(candidates);
-  let next = pruneDeskCards(state, eligible);
+  let next = matchDeskCards(state, eligible);
   const present = new Set(allDeskCardRefs(next));
-  const missing = eligible
+  const discovered = eligible
     .filter((card) => card.kind === "unfiled" && !present.has(card.cardRef))
     .sort(compareInitialCards)
     .map(({ cardRef, kind }) => ({ cardRef, kind }));
-  if (missing.length === 0) {
+  if (discovered.length === 0) {
     return next;
   }
   const home = next.unfiledPileId === null
     ? undefined
     : next.piles.find((pile) => pile.id === next.unfiledPileId);
   if (home !== undefined) {
-    const piles = next.piles.map((pile) => pile.id === home.id
-      ? { ...pile, cards: [...missing, ...pile.cards] }
-      : pile);
-    return cleanDesk({ ...next, piles });
+    const { top: _top, ...pile } = home;
+    return replacePile(next, { ...pile, cards: [...discovered, ...pile.cards] });
   }
-  next = createPile(next, newUnfiledPileId, missing);
+  next = createPile(next, newUnfiledPileId, discovered);
   return next.piles.some((pile) => pile.id === newUnfiledPileId)
     ? { ...next, unfiledPileId: newUnfiledPileId }
     : next;
@@ -525,16 +684,21 @@ export function setPileExpanded(
   pileId: string,
   expanded: boolean,
 ): DeskState {
-  if (!state.piles.some((pile) => pile.id === pileId)) {
+  const pile = state.piles.find((candidate) => candidate.id === pileId);
+  if (pile === undefined || (expanded && pile.cards.length === 0)) {
     return state;
   }
   const withoutPile = state.expandedPileIds.filter((id) => id !== pileId);
   if (!expanded && withoutPile.length === state.expandedPileIds.length) {
     return state;
   }
+  if (!expanded) {
+    return { ...state, expandedPileIds: withoutPile };
+  }
+  const { top: _top, ...opened } = pile;
   return {
-    ...state,
-    expandedPileIds: expanded ? [...withoutPile, pileId] : withoutPile,
+    ...(pile.top === undefined ? state : replacePile(state, opened)),
+    expandedPileIds: [...withoutPile, pileId],
   };
 }
 
@@ -597,18 +761,75 @@ export function insertionIndexForPoint(
 }
 
 function cleanDesk(state: DeskState): DeskState {
-  const piles = state.piles.filter((pile) => pile.cards.length > 0);
+  const piles = state.piles.filter((pile) =>
+    pile.cards.length > 0 || pile.missing !== undefined || pile.name !== undefined);
   const ids = new Set(piles.map((pile) => pile.id));
+  const openable = new Set(piles
+    .filter((pile) => pile.cards.length > 0)
+    .map((pile) => pile.id));
   return {
     piles,
     expandedPileIds: state.expandedPileIds.filter(
       (pileId, index, expandedPileIds) =>
-        ids.has(pileId) && expandedPileIds.indexOf(pileId) === index,
+        openable.has(pileId) && expandedPileIds.indexOf(pileId) === index,
     ),
     unfiledPileId: state.unfiledPileId !== null && ids.has(state.unfiledPileId)
       ? state.unfiledPileId
       : null,
   };
+}
+
+function replacePile(state: DeskState, next: DeskPile): DeskState {
+  return cleanDesk({
+    ...state,
+    piles: state.piles.map((pile) => pile.id === next.id ? next : pile),
+  });
+}
+
+/** Split a complete pile order into available and missing cards. */
+function arrangePile(
+  pile: DeskPile,
+  sequence: readonly DeskCard[],
+  isMissing: (card: DeskCard) => boolean,
+): DeskPile {
+  const cards: DeskCard[] = [];
+  const missing: MissingDeskCard[] = [];
+  let after: string | null = null;
+  for (const card of sequence) {
+    if (isMissing(card)) {
+      missing.push({ card, after });
+    } else {
+      cards.push(card);
+    }
+    after = card.cardRef;
+  }
+  const { missing: _missing, top, ...rest } = pile;
+  return {
+    ...rest,
+    cards,
+    ...(missing.length === 0 ? {} : { missing }),
+    ...(top === undefined || !cards.some((card) => card.cardRef === top)
+      ? {}
+      : { top }),
+  };
+}
+
+function filterPile(
+  pile: DeskPile,
+  keep: (card: DeskCard) => boolean,
+): DeskPile {
+  const sequence = pileSequence(pile);
+  const kept = sequence.filter(keep);
+  if (kept.length === sequence.length) {
+    return pile;
+  }
+  const missing = missingRefs([pile]);
+  return arrangePile(pile, kept, (card) => missing.has(card.cardRef));
+}
+
+function missingRefs(piles: readonly DeskPile[]): ReadonlySet<string> {
+  return new Set(piles.flatMap((pile) =>
+    pile.missing?.map(({ card }) => card.cardRef) ?? []));
 }
 
 function allDeskCardRefs(state: DeskState): string[] {

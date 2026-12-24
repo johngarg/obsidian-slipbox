@@ -265,11 +265,12 @@ test('two panes keep unrelated previews and scroll through move, cycle, expansio
   await service.setPileExpanded('p0', true);
   await tick();
   for (const v of s.views) {
-    assert.equal(s.pile('p0', v).querySelectorAll('.slipbox-desk-card').length, 2);
-    v.cardFocus = { surface: 'desk', path: 'A.md', pileId: 'p0' };
+    // Browsing changed the visible card, not the saved order, and focus stays on it.
+    assert.deepEqual([...s.pile('p0', v).querySelectorAll('.slipbox-desk-card')].map(el => el.dataset.cardRef), ['A.md', 'C.md']);
+    assert.equal(v.cardFocus.path, 'C.md');
   }
   checkOtherPile();
-  s.pile().querySelector('[data-card-ref="A.md"]').focus();
+  s.pile().querySelector('[data-card-ref="C.md"]').focus();
   await service.setPileExpanded('p0', false);
   await tick();
   checkOtherPile();
@@ -277,8 +278,8 @@ test('two panes keep unrelated previews and scroll through move, cycle, expansio
   for (const v of s.views) {
     const collapsed = s.pile('p0', v);
     assert.equal(collapsed.getAttribute('aria-expanded'), 'false');
-    assert.equal(collapsed.querySelector('.is-card-focused').dataset.cardRef, 'C.md');
-    assert.equal(v.cardFocus.path, 'C.md');
+    assert.equal(collapsed.querySelector('.is-card-focused').dataset.cardRef, 'A.md');
+    assert.equal(v.cardFocus.path, 'A.md');
     v.installMeasurements();
     const bounds = collapsed.getBoundingClientRect();
     s.window.document.elementsFromPoint = () => [collapsed, v.stageEl];

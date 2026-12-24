@@ -35,6 +35,7 @@ import {
   mergePiles,
   moveCardBetweenPiles,
   movePileToOrdinalBoundary,
+  pileTopCard,
   setPilePosition,
   splitCardIntoNewPile,
   type DeskCard,
@@ -322,7 +323,10 @@ export class DeskRenderer {
         const members = new Set(old.cards);
         if (members.size !== pile.cards.length || !pile.cards.every(card => members.has(card))) return false;
         redraw.push(i);
-      } else if (element.hasClass("is-expanded") !== expanded.has(pile.id)) {
+      } else if (
+        old.top !== pile.top ||
+        element.hasClass("is-expanded") !== expanded.has(pile.id)
+      ) {
         redraw.push(i);
       }
     }
@@ -513,7 +517,7 @@ export class DeskRenderer {
       if (target?.instanceOf(Element) === true && isDeskCardFocusTarget(target)) {
         return;
       }
-      const top = pile.cards[0];
+      const top = pileTopCard(pile);
       if (top !== undefined) {
         this.actions.focusDeskCard(top.cardRef, pile.id);
       }
@@ -571,17 +575,20 @@ export class DeskRenderer {
     const sequence = pileEl.createDiv({
       cls: "slipbox-desk-sequence",
     });
-    const visibleCards = expanded ? pile.cards : pile.cards.slice(0, 1);
-    visibleCards.forEach((card, cardIndex) => this.renderCard(
-      sequence,
-      pile,
-      card,
-      expanded ? cardIndex : 0,
-      pileIndex,
-      expanded,
-      filing,
-      viewedPath,
-    ));
+    const top = pileTopCard(pile);
+    pile.cards.forEach((card, cardIndex) => {
+      if (!expanded && card !== top) return;
+      this.renderCard(
+        sequence,
+        pile,
+        card,
+        cardIndex,
+        pileIndex,
+        expanded,
+        filing,
+        viewedPath,
+      );
+    });
 
     pileEl.addEventListener("click", (event) => {
       if (event.win.performance.now() < this.suppressClickUntil) {
@@ -618,7 +625,7 @@ export class DeskRenderer {
       }
       event.preventDefault();
       event.stopPropagation();
-      const top = pile.cards[0];
+      const top = pileTopCard(pile);
       if (top !== undefined) {
         this.actions.focusDeskCard(top.cardRef, pile.id);
       }
@@ -719,7 +726,7 @@ export class DeskRenderer {
     );
     miniature.dataset.pileId = pile.id;
     applyCardColor(miniature, this.plugin.cards.color(file));
-    const jitter = deskStackJitter(card.cardRef, cardIndex);
+    const jitter = deskStackJitter(card.cardRef, expanded ? cardIndex : 0);
     miniature.style.setProperty(
       "--slipbox-desk-card-tilt",
       `${jitter.rotationDegrees}deg`,
@@ -928,7 +935,11 @@ export class DeskRenderer {
   }
 
   private renderStackLayers(parent: HTMLElement, pile: DeskPile): void {
-    const hiddenCards = pile.cards.slice(1, 8);
+    const top = pile.cards.findIndex((card) => card === pileTopCard(pile));
+    const hiddenCards = [
+      ...pile.cards.slice(top + 1),
+      ...pile.cards.slice(0, Math.max(0, top)),
+    ].slice(0, 7);
     hiddenCards.forEach((card, index) => {
       const depth = index + 1;
       const jitter = deskStackJitter(card.cardRef, depth);

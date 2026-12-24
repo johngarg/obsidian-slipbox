@@ -106,8 +106,10 @@ import {
 import {
   collapseAllPiles,
   cyclePileTopCard,
+  deskCardIsShown,
   deskHasFiledCards,
   moveCardWithinPile,
+  pileTopCard,
   placeFiledCardInPileOrdinal,
 } from "./desk-state.js";
 import {
@@ -807,7 +809,7 @@ export class DeckView extends ItemView {
     const preferred = preferredPath === undefined
       ? undefined
       : pile?.cards.find((card) => card.cardRef === preferredPath);
-    const card = preferred ?? pile?.cards[0];
+    const card = preferred ?? (pile === undefined ? undefined : pileTopCard(pile));
     if (pile !== undefined && card !== undefined) {
       this.focusDeskCard(card.cardRef, pile.id);
     }
@@ -953,15 +955,14 @@ export class DeckView extends ItemView {
       const pile = this.plugin.deskService.snapshot.piles.find((candidate) =>
         candidate.id === focus.pileId
       );
-      const index = pile?.cards.findIndex((card) => card.cardRef === focus.path) ?? -1;
-      if (pile !== undefined && index >= 0) {
-        if (
-          this.plugin.deskService.isPileExpanded(pile.id) ||
-          index === 0
-        ) {
+      if (
+        pile !== undefined &&
+        pile.cards.some((card) => card.cardRef === focus.path)
+      ) {
+        if (deskCardIsShown(this.plugin.deskService.snapshot, focus.path)) {
           return;
         }
-        const top = pile.cards[0];
+        const top = pileTopCard(pile);
         if (top !== undefined) {
           this.assignCardFocus(deskCardFocus(top.cardRef, pile.id));
           return;
@@ -1513,8 +1514,7 @@ export class DeckView extends ItemView {
     if (
       sourceSurface === "desk" &&
       deskPosition !== null &&
-      deskPosition.cardIndex > 0 &&
-      !this.plugin.deskService.isPileExpanded(deskPosition.pileId)
+      !deskCardIsShown(this.plugin.deskService.snapshot, file.path)
     ) {
       await this.plugin.deskService.setPileExpanded(deskPosition.pileId, true);
     }
@@ -1704,10 +1704,7 @@ export class DeckView extends ItemView {
       new Notice("Could not find the card on the Desk.");
       return;
     }
-    if (
-      position.cardIndex > 0 &&
-      !this.plugin.deskService.isPileExpanded(position.pileId)
-    ) {
+    if (!deskCardIsShown(this.plugin.deskService.snapshot, file.path)) {
       await this.plugin.deskService.setPileExpanded(position.pileId, true);
       position = this.plugin.deskService.positionOf(file.path);
       if (position === null) {

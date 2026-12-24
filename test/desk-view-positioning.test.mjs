@@ -600,8 +600,15 @@ test('a Deck card dropped on a row joins that pile, and a label follows it out o
   s.pointer(header, 'pointermove', 700, 400);
   assert.equal(side.label(), null);
   side.over(row);
+  s.window.innerWidth = 2000;
   s.pointer(header, 'pointermove', 1300, 300);
   assert.equal(side.label().textContent, 'C');
+  assert.equal(side.label().style.left, '1314px');
+  // At the window's edge, where a sidebar usually is, the whole label stays visible.
+  s.window.innerWidth = 1400;
+  Object.defineProperty(side.label(), 'offsetWidth', { value: 200 });
+  s.pointer(header, 'pointermove', 1390, 300);
+  assert.equal(side.label().style.left, '1192px');
   assert.ok(row.classList.contains('is-card-drop-target'));
   s.pointer(header, 'pointerup', 1300, 300);
   await tick();

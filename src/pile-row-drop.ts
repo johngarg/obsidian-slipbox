@@ -2,6 +2,7 @@ import { pileRowAtPoint, resolvePileRowDrop } from "./desk-drop.js";
 import type { DeskState } from "./desk-state.js";
 
 const LABEL_OFFSET_PX = 14;
+const WINDOW_MARGIN_PX = 8;
 
 export interface PileRowDragPoint {
   readonly x: number;
@@ -51,8 +52,10 @@ export class PileRowDropCue {
       text,
       attr: { "aria-hidden": "true" },
     });
+    // The sidebar is usually at the window's edge, where the label would be cut off.
+    const rightmost = workspace.win.innerWidth - this.label.offsetWidth - WINDOW_MARGIN_PX;
     this.label.setCssProps({
-      left: `${point.x + LABEL_OFFSET_PX}px`,
+      left: `${Math.max(WINDOW_MARGIN_PX, Math.min(point.x + LABEL_OFFSET_PX, rightmost))}px`,
       top: `${point.y + LABEL_OFFSET_PX}px`,
     });
   }

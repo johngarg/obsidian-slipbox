@@ -2905,6 +2905,7 @@ button.slipbox-card-color-choice.is-no-color::after {
 .slipbox-drag-label {
   position: fixed;
   z-index: var(--layer-dragged-item, 60);
+  width: max-content;
   max-width: 260px;
   padding: 3px 8px;
   overflow: hidden;

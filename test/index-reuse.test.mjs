@@ -35,7 +35,7 @@ function subject() {
     },
     reportBackgroundError: assert.fail,
   });
-  const desk = new DeskService({ indexRuntime: runtime, notify: message => notices.push(message) });
+  const desk = new DeskService({ indexRuntime: runtime, changed() {}, notify: message => notices.push(message) });
   const plugin = Object.assign(Object.create(Plugin.prototype), {
     index, indexRuntime: runtime, deskService: desk, revealDeck: async () => view,
   });

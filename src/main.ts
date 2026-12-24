@@ -32,7 +32,9 @@ import {
   type DeckRefreshReason,
 } from "./deck-view.js";
 import { DeskCanvasService } from "./desk-canvas-service.js";
+import { DeskSaver } from "./desk-saver.js";
 import { DeskService } from "./desk-service.js";
+import { saveDesk } from "./desk-storage.js";
 import { FilingService } from "./filing-service.js";
 import { InlineEditRegistry } from "./inline-edit-registry.js";
 import { MetadataCacheWaiter } from "./metadata-cache-waiter.js";
@@ -49,11 +51,7 @@ import {
   type PluginDataWriteResult,
 } from "./plugin-data-writer.js";
 import type { SlipboxPluginData } from "./plugin-state.js";
-import {
-  DEFAULT_STATE,
-  loadPluginData,
-  type SlipboxPluginState,
-} from "./plugin-state.js";
+import { loadPluginData } from "./plugin-state.js";
 import { SlipboxSettingTab } from "./settings-tab.js";
 import {
   DEFAULT_SETTINGS,
@@ -70,7 +68,6 @@ import {
 } from "./workspace-layout.js";
 
 export default class SlipboxPlugin extends Plugin {
-  state: SlipboxPluginState = DEFAULT_STATE;
   override settings: SlipboxSettings = DEFAULT_SETTINGS;
   index!: CardIndex;
 
@@ -82,6 +79,7 @@ export default class SlipboxPlugin extends Plugin {
   inlineEdits!: InlineEditRegistry<DeckView>;
   bookmarks!: BookmarkService;
   deskService!: DeskService;
+  private deskSaver!: DeskSaver;
   deskCanvas!: DeskCanvasService;
   cards!: CardService;
   filingService!: FilingService;
@@ -90,7 +88,6 @@ export default class SlipboxPlugin extends Plugin {
     const loadedData: unknown = await this.loadData();
     const { data, reset } = loadPluginData(loadedData);
     this.settings = data.settings;
-    this.state = data.state;
     this.index = new CardIndex(this.app, cardIndexConfig(this.settings));
     this.indexRuntime = new CardIndexRuntime(this.index, {
       schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
@@ -107,11 +104,19 @@ export default class SlipboxPlugin extends Plugin {
         new Notice(`Could not save Slipbox Desk state: ${errorMessage(error)}`);
       },
     });
+    const savedDesk = data.state.desk ?? null;
+    this.deskSaver = new DeskSaver(savedDesk, {
+      current: () => saveDesk(this.deskService.snapshot),
+      write: () => this.persistState(),
+      schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      cancelScheduled: (handle) => window.clearTimeout(handle as number),
+    });
     this.deskService = new DeskService({
       indexRuntime: this.indexRuntime,
       refreshViews: (reason) => this.refreshDeckViews(reason),
+      changed: () => this.deskSaver.changed(),
       notify: (message) => { new Notice(message); },
-    });
+    }, savedDesk);
     const cacheWaiter = new MetadataCacheWaiter<TFile>({
       current: (file, property) => {
         const value: unknown =
@@ -161,13 +166,10 @@ export default class SlipboxPlugin extends Plugin {
       settings: () => this.settings,
       notify: (message) => { new Notice(message); },
     });
-    this.bookmarks = new BookmarkService(this.state.bookmarks, {
+    this.bookmarks = new BookmarkService(data.state.bookmarks, {
       isAvailable: (path) => this.index.filedByPath(path) !== undefined,
       label: (path) => this.cards.filedLabel(path),
-      changed: (bookmarks) => {
-        this.state = { bookmarks };
-        this.refreshBookmarkUi();
-      },
+      changed: () => this.refreshBookmarkUi(),
       persist: () => this.persistState(),
       notify: (message) => { new Notice(message); },
     });
@@ -214,6 +216,7 @@ export default class SlipboxPlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("quit", (tasks) => {
         tasks.addPromise(this.inlineEdits.finishAll("quit"));
+        tasks.addPromise(this.deskSaver.flush());
       }),
     );
 
@@ -243,6 +246,7 @@ export default class SlipboxPlugin extends Plugin {
 
   override onunload(): void {
     void this.inlineEdits.finishAll("plugin-unload");
+    void this.deskSaver.flush();
     this.indexRuntime.dispose();
     if (this.cardSpreadSaveTimer !== null) {
       window.clearTimeout(this.cardSpreadSaveTimer);
@@ -590,12 +594,18 @@ export default class SlipboxPlugin extends Plugin {
     }
   }
 
-  private persistState(): Promise<PluginDataWriteResult> {
-    return this.dataWriter.save({
+  private async persistState(): Promise<PluginDataWriteResult> {
+    const write = this.deskSaver.beginWrite();
+    const result = await this.dataWriter.save({
       schemaVersion: SLIPBOX_DATA_SCHEMA_VERSION,
       settings: this.settings,
-      state: this.state,
+      state: {
+        bookmarks: this.bookmarks.items,
+        ...(write.desk === null ? {} : { desk: write.desk }),
+      },
     });
+    write.finish(result);
+    return result;
   }
 
   private handleDeletedFile(file: TAbstractFile): void {

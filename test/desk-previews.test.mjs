@@ -77,7 +77,7 @@ function fixture(t, count, { observe = true, render } = {}) {
     peak = Math.max(peak, pending.size);
   });
   const cards = new api.CardService({ app, index, settings: () => settings });
-  const deskService = new api.DeskService({ async refreshViews() {} });
+  const deskService = new api.DeskService({ async refreshViews() {}, changed() {} });
   deskService.reconcile(index.snapshot);
   const pile = deskService.snapshot.piles[0];
   const plugin = { app, settings, cards, index, deskService };

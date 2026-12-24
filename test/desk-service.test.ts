@@ -5,13 +5,29 @@ import type { TFile } from "obsidian";
 import type { CardIndexRuntime } from "../src/card-index-runtime.js";
 import type { VaultCardIndex } from "../src/card-index.js";
 import { DeskService } from "../src/desk-service.js";
-import { createPile, EMPTY_DESK } from "../src/desk-state.js";
+import {
+  createPile,
+  cyclePileTopCard,
+  EMPTY_DESK,
+  pileTopCard,
+  setPilePosition,
+} from "../src/desk-state.js";
+import { saveDesk, type SavedDesk } from "../src/desk-storage.js";
 
 const FILE = { path: "A.md" } as TFile;
 const SNAPSHOT = { filed: [], unfiled: [] } as unknown as VaultCardIndex;
 
-function subject(available = true) {
+function vault(filed: readonly string[], unfiled: readonly string[]): VaultCardIndex {
+  const file = (path: string, mtime: number) => ({ path, stat: { mtime } });
+  return {
+    filed: filed.map((path, index) => ({ path, file: file(path, index) })),
+    unfiled: unfiled.map(file),
+  } as unknown as VaultCardIndex;
+}
+
+function subject(available = true, saved: SavedDesk | null = null) {
   const notices: string[] = [];
+  let changes = 0;
   let publications = 0;
   const runtime = {
     index: {
@@ -26,9 +42,15 @@ function subject(available = true) {
   const service = new DeskService({
     indexRuntime: runtime,
     refreshViews: () => { publications += 1; return Promise.resolve(); },
+    changed: () => { changes += 1; },
     notify: (message) => notices.push(message),
-  });
-  return { service, notices, publications: () => publications };
+  }, saved);
+  return {
+    service,
+    notices,
+    publications: () => publications,
+    changes: () => changes,
+  };
 }
 
 describe("DeskService", () => {
@@ -90,5 +112,93 @@ describe("DeskService", () => {
     service.removePath("Archive");
     assert.deepEqual(service.pathsInPile(id), []);
     assert.equal(publications(), 1);
+    assert.notEqual(service.createPileId(), service.createPileId());
+  });
+
+  test("saves what the user arranges and nothing else", async () => {
+    const { service, changes } = subject();
+    const steps: [string, boolean, () => unknown][] = [
+      ["finding unfiled notes", false, () => service.reconcile(vault(["A.md"], ["U.md", "V.md"]))],
+      ["automatic positions", false, () => service.initializePilePositions(
+        new Map([[service.snapshot.piles[0]!.id, { x: 1, y: 2 }]]),
+      )],
+      ["opening a pile", false, () => service.setPileExpanded(service.snapshot.piles[0]!.id, true)],
+      ["closing a pile", false, () => service.setPileExpanded(service.snapshot.piles[0]!.id, false)],
+      ["browsing a pile", false, () => service.replace(
+        cyclePileTopCard(service.snapshot, service.snapshot.piles[0]!.id, 1),
+      )],
+      ["a card pulled out", true, () => service.toggleFile(FILE)],
+      ["a name", true, () => service.namePile(service.positionOf("A.md")!.pileId, "Draft")],
+      ["a moved pile", true, () => service.replace(
+        setPilePosition(service.snapshot, service.positionOf("A.md")!.pileId, { x: 9, y: 9 }),
+      )],
+      ["a new named pile", true, () => service.addNamedPile("Next", { x: 0, y: 0 })],
+      ["a renamed card", true, () => service.renamePath("A.md", "B.md")],
+      ["a rename elsewhere", false, () => service.renamePath("Other.md", "Another.md")],
+      ["a note missing from the vault", false, () => service.reconcile(vault([], ["U.md", "V.md"]))],
+      ["a returning note", false, () => service.reconcile(vault(["B.md"], ["U.md", "V.md"]))],
+      ["a deletion seen in the vault", false, () => service.removePath("V.md")],
+      ["a deletion through Slipbox", true, () => service.forgetPath("V.md")],
+      ["cleared cards", true, () => service.clearFiledCards()],
+      ["nothing left to clear", false, () => service.clearFiledCards()],
+    ];
+    for (const [step, saves, run] of steps) {
+      const before = changes();
+      await run();
+      await Promise.resolve();
+      assert.equal(changes() - before, saves ? 1 : 0, step);
+    }
+    assert.deepEqual(service.snapshot.piles.map((pile) => pile.name), [
+      undefined, "Draft", "Next",
+    ]);
+  });
+
+  test("restores saved piles once their notes are indexed", () => {
+    const saved: SavedDesk = {
+      piles: [{
+        id: "draft",
+        name: "Draft",
+        cards: ["A.md", "B.md", "C.md"].map((path) => ({ path, kind: "filed" })),
+        position: { x: 3, y: 4 },
+      }, {
+        id: "home",
+        cards: [{ path: "V.md", kind: "unfiled" }, { path: "U.md", kind: "unfiled" }],
+      }],
+      unfiledPileId: "home",
+    };
+    const { service, changes } = subject(true, saved);
+    assert.deepEqual(service.pathsInPile("draft"), []);
+    assert.deepEqual(saveDesk(service.snapshot), saved);
+    service.reconcile(vault(["C.md"], ["U.md", "V.md"]));
+    assert.deepEqual(service.pathsInPile("home"), ["V.md", "U.md"]);
+    service.reconcile(vault(["C.md", "A.md", "B.md"], ["U.md", "V.md"]));
+    assert.deepEqual(service.pathsInPile("draft"), ["A.md", "B.md", "C.md"]);
+    assert.deepEqual(saveDesk(service.snapshot), saved);
+    assert.equal(changes(), 0);
+  });
+
+  test("adopts piles from another device, keeping open piles and the card on show", async () => {
+    const { service, changes } = subject();
+    const notes = vault(["A.md", "B.md", "C.md"], []);
+    let state = createPile(EMPTY_DESK, "one", [{ cardRef: "A.md", kind: "filed" }]);
+    state = createPile(state, "two", [
+      { cardRef: "B.md", kind: "filed" },
+      { cardRef: "C.md", kind: "filed" },
+    ]);
+    await service.replace(cyclePileTopCard(state, "two", 1));
+    await service.setPileExpanded("one", true);
+    const before = changes();
+    service.restore({
+      piles: [
+        { id: "two", name: "Draft", cards: ["B.md", "C.md"].map((path) => ({ path, kind: "filed" })) },
+        { id: "one", cards: [{ path: "A.md", kind: "filed" }] },
+      ],
+      unfiledPileId: null,
+    });
+    service.reconcile(notes);
+    assert.deepEqual(service.snapshot.piles.map((pile) => pile.id), ["two", "one"]);
+    assert.equal(pileTopCard(service.snapshot.piles[0]!)?.cardRef, "C.md");
+    assert.equal(service.isPileExpanded("one"), true);
+    assert.equal(changes(), before);
   });
 });

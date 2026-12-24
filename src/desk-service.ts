@@ -5,13 +5,17 @@ import type { CardIndexRuntime } from "./card-index-runtime.js";
 import type { VaultCardIndex } from "./card-index.js";
 import {
   EMPTY_DESK,
+  createNamedPile,
   cardPosition,
   clearFiledCardsFromDesk,
   clearFiledCardsFromPile,
   deskContains,
+  fileDeskCard,
+  namePile,
   placeUnfiledCardAtPosition,
   reconcileDesk,
   removeDeskPath,
+  removeMissingCards,
   renameDeskPath,
   setPileExpanded,
   toggleFiledCard,
@@ -19,34 +23,59 @@ import {
   type DeskPilePosition,
   type DeskState,
 } from "./desk-state.js";
+import { deskNeedsSaving, restoreDesk, type SavedDesk } from "./desk-storage.js";
 
 export interface DeskServiceEnvironment {
   readonly indexRuntime: CardIndexRuntime;
   refreshViews(reason?: "piles"): Promise<void>;
+  /** The user changed something that is saved. */
+  changed(): void;
   notify(message: string): void;
 }
 
-/** Own the session-only Desk state and every mutation of it. */
+/**
+ * Own the Desk state and every mutation of it.
+ *
+ * Only what the user does goes through `commit` and is saved. Discovering
+ * notes, placing piles automatically and losing notes update the Desk in
+ * memory alone, so opening a vault cannot overwrite piles from another device.
+ */
 export class DeskService {
-  private current: DeskState = EMPTY_DESK;
-  private pileSequence = 0;
+  private current: DeskState;
   private positionRefreshPending = false;
 
   constructor(
     private readonly environment: DeskServiceEnvironment,
-  ) {}
+    saved: SavedDesk | null = null,
+  ) {
+    this.current = saved === null ? EMPTY_DESK : restoreDesk(saved);
+  }
 
   get snapshot(): DeskState {
     return this.current;
   }
 
+  /** Saved piles keep their IDs, so new IDs must differ between sessions. */
   createPileId(): string {
-    this.pileSequence += 1;
-    return `desk-pile-${this.pileSequence}`;
+    const random = Math.random().toString(36).slice(2, 10);
+    return `pile-${Date.now().toString(36)}-${random}`;
+  }
+
+  /** Show piles that another device saved. Reconcile them before publishing. */
+  restore(saved: SavedDesk): void {
+    this.current = restoreDesk(saved, this.current);
+  }
+
+  private commit(next: DeskState): void {
+    const save = deskNeedsSaving(this.current, next);
+    this.current = next;
+    if (save) {
+      this.environment.changed();
+    }
   }
 
   async replace(next: DeskState): Promise<void> {
-    this.current = next;
+    this.commit(next);
     await this.environment.refreshViews("piles");
   }
 
@@ -80,11 +109,11 @@ export class DeskService {
     await runtime.ensureCurrent(() => {
       available = runtime.index.isCurrentFiledCard(file);
       if (available) {
-        this.current = toggleFiledCard(
+        this.commit(toggleFiledCard(
           this.current,
           { cardRef: file.path, kind: "filed" },
           this.createPileId(),
-        );
+        ));
       }
     });
     if (!available) {
@@ -109,30 +138,65 @@ export class DeskService {
   }
 
   async clearPile(pileId: string): Promise<void> {
-    this.current = clearFiledCardsFromPile(this.current, pileId);
+    this.commit(clearFiledCardsFromPile(this.current, pileId));
     await this.environment.refreshViews();
   }
 
   async clearFiledCards(): Promise<void> {
-    this.current = clearFiledCardsFromDesk(this.current);
+    this.commit(clearFiledCardsFromDesk(this.current));
     await this.environment.refreshViews();
   }
 
+  async addNamedPile(name: string, position?: DeskPilePosition): Promise<void> {
+    await this.replace(createNamedPile(
+      this.current,
+      this.createPileId(),
+      name,
+      position,
+    ));
+  }
+
+  /** Pass null to remove the name, which also removes an empty pile. */
+  async namePile(pileId: string, name: string | null): Promise<void> {
+    await this.replace(namePile(this.current, pileId, name));
+  }
+
+  async removeMissingCards(pileId: string): Promise<void> {
+    await this.replace(removeMissingCards(this.current, pileId));
+  }
+
+  /**
+   * Take a note that disappeared from the vault off the Desk. This is not
+   * saved: a rename on another device can arrive as a deletion followed by a
+   * new note, before the piles that name the new path.
+   */
   removePath(path: string): void {
     this.current = removeDeskPath(this.current, path);
   }
 
+  /** Take a card that the user deleted through Slipbox off the saved Desk. */
+  forgetPath(path: string): void {
+    this.removePath(path);
+    // The vault event may already have removed it, leaving nothing to compare.
+    this.environment.changed();
+  }
+
+  /** A filed card returns to the Deck, unless its pile is named. */
+  fileCard(path: string): void {
+    this.commit(fileDeskCard(this.current, path));
+  }
+
   renamePath(oldPath: string, newPath: string): void {
-    this.current = renameDeskPath(this.current, oldPath, newPath);
+    this.commit(renameDeskPath(this.current, oldPath, newPath));
   }
 
   placeUnfiledAtPosition(path: string, position: DeskPilePosition): void {
-    this.current = placeUnfiledCardAtPosition(
+    this.commit(placeUnfiledCardAtPosition(
       this.current,
       path,
       this.createPileId(),
       position,
-    );
+    ));
   }
 
   reconcile(snapshot: VaultCardIndex): void {

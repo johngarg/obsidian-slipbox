@@ -50,7 +50,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     bookmarks: { at: () => undefined }, deskCanvas: { hasActiveCanvas: () => false },
     app: { workspace: { getLeavesOfType: () => views.map(view => ({ view })) }, metadataCache: { getFileCache: () => ({ links: [] }) } },
   });
-  p.deskService = new DeskService({ indexRuntime: p.indexRuntime, refreshViews: reason => p.refreshDeckViews(reason), notify: message => notices.push(message) });
+  p.deskService = new DeskService({ indexRuntime: p.indexRuntime, refreshViews: reason => p.refreshDeckViews(reason), changed() {}, notify: message => notices.push(message) });
   await p.deskService.replace({ piles: positions.map((position, i) => ({ id: `p${i}`, cards: [{cardRef: files[i].path, kind: 'filed'}], ...(position ? {position} : {}) })), expandedPileIds: expanded ? ['p0'] : [], unfiledPileId: null });
   async function addView(width = 1200, height = 800, pan = [37, -19]) {
     const content = doc.body.createDiv({cls:'view-content slipbox-deck-view'}), stage = content.createDiv({cls:'slipbox-deck-stage'}), space = stage.createDiv({cls:'slipbox-space'});

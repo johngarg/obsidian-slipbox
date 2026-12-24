@@ -98,7 +98,7 @@ export class FilingService {
           settings.addressProperty,
           preview.address,
         );
-        this.environment.desk.removePath(file.path);
+        this.environment.desk.fileCard(file.path);
         this.environment.notify(
           cacheReady
             ? `Filed ${this.environment.cards.title(file)} as ${preview.address}.`

@@ -20,6 +20,7 @@ import { CanvasBridge } from "./canvas-bridge.js";
 import {
   cardIndexConfig,
   settingsRefreshImpact,
+  type SettingsRefreshImpact,
 } from "./card-index-config.js";
 import { CardIndexRuntime } from "./card-index-runtime.js";
 import { CardIndex } from "./card-index.js";
@@ -51,7 +52,7 @@ import {
   type PluginDataWriteResult,
 } from "./plugin-data-writer.js";
 import type { SlipboxPluginData } from "./plugin-state.js";
-import { loadPluginData } from "./plugin-state.js";
+import { currentPluginData, loadPluginData } from "./plugin-state.js";
 import { SlipboxSettingTab } from "./settings-tab.js";
 import {
   DEFAULT_SETTINGS,
@@ -313,13 +314,50 @@ export default class SlipboxPlugin extends Plugin {
     await Promise.all(saves);
   }
 
-  async updateSettings(value: SlipboxSettings): Promise<void> {
+  /**
+   * Obsidian calls this when a sync service or another program replaces the
+   * plugin data. Settings, bookmarks and piles share that file, so they are
+   * reloaded together; otherwise the next save would undo the other change.
+   */
+  override async onExternalSettingsChange(): Promise<void> {
+    let value: unknown;
+    try {
+      value = await this.loadData();
+    } catch {
+      // The file may be half written. Obsidian reports its next change too.
+      return;
+    }
+    const data = currentPluginData(value);
+    if (data === null) {
+      return;
+    }
+    const impact = this.applySettings(this.cardSpreadSaveTimer === null
+      ? data.settings
+      : { ...data.settings, cardSpread: this.settings.cardSpread });
+    this.bookmarks.load(data.state.bookmarks);
+    const { desk } = data.state;
+    await this.indexRuntime.refresh({
+      reason: impact === "ordering" ? "ordering" : "index",
+      afterReconcile: (snapshot) => {
+        if (desk !== undefined && this.deskSaver.accept(desk)) {
+          this.deskService.restore(desk);
+          this.deskService.reconcile(snapshot);
+        }
+      },
+    });
+  }
+
+  /** Keep settings and index config aligned; callers persist and refresh. */
+  private applySettings(value: SlipboxSettings): SettingsRefreshImpact {
     const previousSettings = this.settings;
     this.settings = normalizeSettings(value);
-    const nextIndexConfig = cardIndexConfig(this.settings);
-    const impact = settingsRefreshImpact(previousSettings, this.settings);
-    // Keep settings and index config aligned before persistence yields to events.
-    this.indexRuntime.configure(nextIndexConfig);
+    this.indexRuntime.configure(cardIndexConfig(this.settings));
+    return settingsRefreshImpact(previousSettings, this.settings);
+  }
+
+  async updateSettings(value: SlipboxSettings): Promise<void> {
+    // Apply before persistence yields to events.
+    const impact = this.applySettings(value);
     await this.persistState();
     switch (impact) {
       case "none":

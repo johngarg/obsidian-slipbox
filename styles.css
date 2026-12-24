@@ -529,6 +529,12 @@ button.slipbox-desk-pile-cycle svg {
   white-space: nowrap;
 }
 
+/* An open row spreads from the pile's centre, so its name stays there too. */
+.slipbox-desk-pile.is-expanded .slipbox-desk-pile-label {
+  left: 50%;
+  translate: -50%;
+}
+
 .slipbox-desk-pile-name,
 .slipbox-desk-pile-missing {
   overflow: hidden;
@@ -550,7 +556,7 @@ button.slipbox-desk-pile-cycle svg {
 }
 
 .slipbox-desk-pile.is-empty {
-  border: 1px dashed var(--background-modifier-border-hover);
+  border: 1px dashed var(--text-faint);
   background: color-mix(in srgb, var(--background-primary) 60%, transparent);
   cursor: grab;
 }

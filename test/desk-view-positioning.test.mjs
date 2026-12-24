@@ -343,6 +343,11 @@ test('a Desk with only an empty named pile is drawn, and Unfiled cannot be renam
   await tick();
   assert.equal(s.view.spaceEl.querySelector('.slipbox-desk-pile-name').textContent, 'Ideas');
   await s.p.deskService.replace({ piles: [{ id: 'home', cards: [{ cardRef: 'A.md', kind: 'unfiled' }], position: { x: 0, y: 0 } }], expandedPileIds: [], unfiledPileId: 'home' });
+  const label = () => s.pile('home').querySelector('.slipbox-desk-pile-name').textContent;
+  assert.equal(label(), 'Unfiled');
+  s.p.settings = { ...s.p.settings, unfiledPileLabel: 'Inbox' };
+  await s.view.refresh();
+  assert.equal(label(), 'Inbox');
   const { titles } = openMenu(s, s.pile('home'));
   assert.ok(!titles.some(title => /name/i.test(title)), titles.join());
 });

@@ -522,7 +522,7 @@ describe("working piles", () => {
     assert.equal(state.piles[0]?.name, "Draft");
     assert.equal(setPileExpanded(state, "draft", true), state);
     state = namePile(state, "draft", "Chapter");
-    assert.equal(pileLabel(state, "draft"), "Chapter");
+    assert.equal(pileLabel(state, "draft", "Inbox"), "Chapter");
     assert.equal(namePile(state, "draft", "  "), state);
     assert.deepEqual(namePile(state, "draft", null).piles, []);
   });
@@ -530,8 +530,8 @@ describe("working piles", () => {
   test("does not name the Unfiled pile", () => {
     const state = desk([unfiled("U.md")], [filed("A.md")]);
     assert.equal(namePile(state, "pile-1", "Draft"), state);
-    assert.equal(pileLabel(state, "pile-1"), "Unfiled");
-    assert.equal(pileLabel(state, "pile-2"), "Pile 2");
+    assert.equal(pileLabel(state, "pile-1", "Inbox"), "Inbox");
+    assert.equal(pileLabel(state, "pile-2", "Inbox"), "Pile 2");
   });
 
   test("filing keeps a card in a named pile only", () => {
@@ -557,9 +557,9 @@ describe("working piles", () => {
     assert.equal(mergeLosesName(state, "pile-2", "pile-4"), false);
     assert.equal(mergeLosesName(state, "pile-4", "pile-2"), false);
     assert.equal(mergeLosesName(state, "pile-2", "pile-2"), false);
-    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-4"), "pile-4"), "One");
-    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-3"), "pile-3"), "Two");
-    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-1"), "pile-1"), "Unfiled");
+    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-4"), "pile-4", "Inbox"), "One");
+    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-3"), "pile-3", "Inbox"), "Two");
+    assert.equal(pileLabel(mergePiles(state, "pile-2", "pile-1"), "pile-1", "Inbox"), "Inbox");
   });
 
   test("a new unfiled card is shown first even after browsing the pile", () => {

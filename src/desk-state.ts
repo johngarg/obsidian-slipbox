@@ -97,10 +97,14 @@ export function deskCardIsShown(state: DeskState, cardRef: string): boolean {
 }
 
 /** The user-facing name of a pile, falling back to its place on the Desk. */
-export function pileLabel(state: DeskState, pileId: string): string {
+export function pileLabel(
+  state: DeskState,
+  pileId: string,
+  unfiledLabel: string,
+): string {
   const index = state.piles.findIndex((pile) => pile.id === pileId);
   return state.piles[index]?.name ??
-    (pileId === state.unfiledPileId ? "Unfiled" : `Pile ${index + 1}`);
+    (pileId === state.unfiledPileId ? unfiledLabel : `Pile ${index + 1}`);
 }
 
 export function createNamedPile(

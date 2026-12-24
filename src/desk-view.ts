@@ -520,7 +520,7 @@ export class DeskRenderer {
     pileEl.toggleClass("is-empty", empty);
     const title = pile.name ?? (
       this.plugin.deskService.snapshot.unfiledPileId === pile.id
-        ? "Unfiled"
+        ? this.plugin.settings.unfiledPileLabel
         : undefined
     );
     setCardTooltip(
@@ -543,7 +543,7 @@ export class DeskRenderer {
     if (!empty) {
       pileEl.setAttr("aria-expanded", String(expanded));
     }
-    this.renderPileLabel(pileEl, pile);
+    this.renderPileLabel(pileEl, title, pile.missing);
     pileEl.addEventListener("focusin", (event) => {
       const target = event.targetNode;
       if (target?.instanceOf(Element) === true && isDeskCardFocusTarget(target)) {
@@ -674,23 +674,27 @@ export class DeskRenderer {
     return pileEl;
   }
 
-  private renderPileLabel(parent: HTMLElement, pile: DeskPile): void {
-    if (pile.name === undefined && pile.missing === undefined) {
+  private renderPileLabel(
+    parent: HTMLElement,
+    title: string | undefined,
+    missingCards: DeskPile["missing"],
+  ): void {
+    if (title === undefined && missingCards === undefined) {
       return;
     }
     const label = parent.createDiv({ cls: "slipbox-desk-pile-label" });
-    if (pile.name !== undefined) {
-      label.createSpan({ cls: "slipbox-desk-pile-name", text: pile.name });
+    if (title !== undefined) {
+      label.createSpan({ cls: "slipbox-desk-pile-name", text: title });
     }
-    if (pile.missing !== undefined) {
+    if (missingCards !== undefined) {
       const missing = label.createSpan({
         cls: "slipbox-desk-pile-missing",
-        text: pile.missing.length === 1
+        text: missingCards.length === 1
           ? "1 note not found"
-          : `${pile.missing.length} notes not found`,
+          : `${missingCards.length} notes not found`,
       });
-      const paths = pile.missing.slice(0, 5).map(({ card }) => card.cardRef);
-      const more = pile.missing.length - paths.length;
+      const paths = missingCards.slice(0, 5).map(({ card }) => card.cardRef);
+      const more = missingCards.length - paths.length;
       setCardTooltip(
         missing,
         `Still syncing, or deleted: ${paths.join(", ")}${
@@ -1528,8 +1532,9 @@ export class DeskRenderer {
     targetPileId: string,
   ): Promise<void> {
     const state = this.plugin.deskService.snapshot;
-    const source = pileLabel(state, sourcePileId);
-    const target = pileLabel(state, targetPileId);
+    const { unfiledPileLabel } = this.plugin.settings;
+    const source = pileLabel(state, sourcePileId, unfiledPileLabel);
+    const target = pileLabel(state, targetPileId, unfiledPileLabel);
     if (await promptForConfirmation(
       this.app,
       "Merge piles?",

@@ -481,6 +481,7 @@ export interface SlipboxSettings {
   readonly titleProperty: string;
   readonly mainCardSize: CardSize;
   readonly deskCardSize: CardSize;
+  readonly unfiledPileLabel: string;
   readonly newCardFolder: string;
   readonly newNoteTimestampFormat: string;
   readonly showTitleInDeck: boolean;
@@ -573,6 +574,7 @@ export const DEFAULT_SETTINGS: SlipboxSettings = {
   titleProperty: "slipbox-title",
   mainCardSize: "medium",
   deskCardSize: "medium",
+  unfiledPileLabel: "Unfiled",
   newCardFolder: "",
   newNoteTimestampFormat: "YYYYMMDDTHHmmss",
   showTitleInDeck: false,
@@ -837,6 +839,10 @@ export function normalizeSettings(value: unknown): SlipboxSettings {
     titleProperty,
     mainCardSize: normalizeCardSize(source.mainCardSize),
     deskCardSize: normalizeCardSize(source.deskCardSize),
+    unfiledPileLabel: normalizePropertyName(
+      source.unfiledPileLabel,
+      DEFAULT_SETTINGS.unfiledPileLabel,
+    ),
     newCardFolder: normalizeFolderPath(source.newCardFolder),
     newNoteTimestampFormat: normalizePropertyName(
       source.newNoteTimestampFormat,

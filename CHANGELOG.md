@@ -12,6 +12,8 @@ initial public beta.
   restarts.
 - Name a pile from its context menu, or right-click empty space to add a named
   pile. Named piles stay on the Desk when they are empty.
+- The pile of unfiled cards shows a label, “Unfiled” by default. Change it with
+  the **Unfiled pile label** setting.
 - Cards whose notes are unavailable, for example while syncing, keep their place
   in the pile. The pile shows how many notes were not found and can remove them.
 - Settings, bookmarks and piles changed on another device now load while Obsidian

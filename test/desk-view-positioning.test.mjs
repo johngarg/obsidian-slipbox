@@ -33,7 +33,9 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     addItem(callback) { const item = { setTitle(title) { this.title = title; return this; }, setIcon() { return this; }, setSection() { return this; }, setWarning() { return this; }, setDisabled(value) { this.disabled = value; return this; }, onClick(cb) { this.click = cb; return this; } }; callback(item); this.items.push(item); return this; }
     showAtMouseEvent() {}
   }
-  const obsidian = new Proxy({ TFile, Menu, setIcon() {}, Notice: class {}, Component: class { load() {} unload() {} },
+  const modals = [];
+  class Modal { constructor() { this.contentEl = doc.createElement('div'); } open() { modals.push(this); } close() { this.onClose(); } }
+  const obsidian = new Proxy({ TFile, Menu, Modal, setIcon() {}, Notice: class {}, Component: class { load() {} unload() {} },
     MarkdownRenderer: { async render(_app, body, el, path) { renders.push(path); el.textContent = body; } } }, { get: (target, key) => target[key] ?? class {} });
     const exports = load(obsidian, { HTMLElement: window.HTMLElement, Element: window.Element, CSS: window.CSS });
   const { Plugin, DeckView, DeckViewport, DeskRenderer, DeskService, DEFAULT_SETTINGS } = exports;
@@ -88,7 +90,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
   }
   const view=await addView();await tick();
   t.after(()=>{for(const v of views){v.deskRenderer.clear();v.cardDrag.dispose();}window.happyDOM.abort();});
-  return {p,view,views,window,menus,notices,created,addView,renders,
+  return {p,view,views,window,menus,modals,notices,created,addView,renders,
     pointer(target,type,x,y){target.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:7,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y}));},
     pile:(id='p0',v=view)=>[...v.spaceEl.querySelectorAll('.slipbox-desk-pile')].find(el=>el.dataset.pileId===id),
     frame:async()=>{const jobs=[...frames.values()];frames.clear();jobs.forEach(cb=>cb(1000));await tick();},
@@ -291,6 +293,128 @@ test('two panes keep unrelated previews and scroll through move, cycle, expansio
   assert.ok(!reads.includes('B.md'));
   assert.ok(!s.renders.includes('B.md'));
   t.diagnostic('Two panes, zero reads or renders on move, zero unrelated reads or renders across all four changes');
+});
+
+const names = s => Array.from(s.p.deskService.snapshot.piles, pile => pile.name);
+const refs = s => plain(s.p.deskService.snapshot.piles.map(pile => pile.cards.map(card => card.cardRef)));
+function openMenu(s, target) {
+  target.dispatchEvent(new s.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }));
+  const { items } = s.menus.at(-1);
+  return { titles: items.map(item => item.title), item: title => items.find(item => item.title === title) };
+}
+
+test('piles can be named, emptied, renamed and removed from their menus', async t => {
+  const s = await subject(t);
+  assert.equal(s.pile().querySelector('.slipbox-desk-pile-label'), null);
+  openMenu(s, s.pile()).item('Name pile…').click();
+  await tick();
+  s.modals.at(-1).finish('Draft');
+  await tick();
+  assert.equal(s.pile().querySelector('.slipbox-desk-pile-name').textContent, 'Draft');
+  openMenu(s, s.pile()).item('Return filed cards in this pile').click();
+  await tick();
+  const empty = s.pile();
+  assert.deepEqual(names(s), ['Draft', undefined]);
+  assert.ok(empty.classList.contains('is-empty'));
+  assert.equal(empty.querySelector('.slipbox-desk-pile-count'), null);
+  const menu = openMenu(s, empty);
+  for (const title of ['Return filed cards in this pile', 'Lay out pile on Canvas…', 'Create Canvas from pile…']) {
+    assert.equal(menu.item(title).disabled, true, title);
+  }
+  assert.ok(!menu.titles.includes('Remove name'));
+  // Focus needs a card, so it falls to the pile that has one.
+  assert.deepEqual(plain(s.view.focusablePiles.map(pile => pile.id)), ['p1']);
+  menu.item('Rename pile…').click();
+  await tick();
+  s.modals.at(-1).finish('Chapter');
+  await tick();
+  assert.equal(s.pile().querySelector('.slipbox-desk-pile-name').textContent, 'Chapter');
+  openMenu(s, s.pile()).item('Remove pile').click();
+  await tick();
+  assert.deepEqual(plain(s.p.deskService.snapshot.piles.map(pile => pile.id)), ['p1']);
+});
+
+test('a Desk with only an empty named pile is drawn, and Unfiled cannot be renamed', async t => {
+  const s = await subject(t);
+  await s.p.deskService.replace({ piles: [], expandedPileIds: [], unfiledPileId: null });
+  openMenu(s, s.view.stageEl).item('New named pile here…').click();
+  await tick();
+  s.modals.at(-1).finish('Ideas');
+  await tick();
+  assert.equal(s.view.spaceEl.querySelector('.slipbox-desk-pile-name').textContent, 'Ideas');
+  await s.p.deskService.replace({ piles: [{ id: 'home', cards: [{ cardRef: 'A.md', kind: 'unfiled' }], position: { x: 0, y: 0 } }], expandedPileIds: [], unfiledPileId: 'home' });
+  const { titles } = openMenu(s, s.pile('home'));
+  assert.ok(!titles.some(title => /name/i.test(title)), titles.join());
+});
+
+test('missing notes are counted, listed and removable', async t => {
+  const s = await subject(t);
+  const [first, second] = s.p.deskService.snapshot.piles;
+  const missing = ['Gone.md', 'Later.md'].map((cardRef, i) => ({ card: { cardRef, kind: 'filed' }, after: i ? 'Gone.md' : 'A.md' }));
+  await s.p.deskService.replace({ ...s.p.deskService.snapshot, piles: [{ ...first, missing }, second] });
+  assert.equal(s.pile().querySelector('.slipbox-desk-pile-missing').textContent, '2 notes not found');
+  openMenu(s, s.pile()).item('Remove missing cards').click();
+  await tick();
+  assert.equal(s.pile().querySelector('.slipbox-desk-pile-label'), null);
+  assert.deepEqual(refs(s), [['A.md'], ['B.md']]);
+});
+
+test('a card menu left open acts on the latest Desk', async t => {
+  const s = await subject(t, { expanded: true });
+  const move = openMenu(s, s.pile().querySelector('.slipbox-desk-card')).item('Move to next pile');
+  const { piles } = s.p.deskService.snapshot;
+  await s.p.deskService.replace({ ...s.p.deskService.snapshot, piles: [
+    piles[0], { ...piles[1], name: 'Synced', cards: [...piles[1].cards, { cardRef: 'C.md', kind: 'filed' }] },
+  ] });
+  move.click();
+  await tick();
+  assert.deepEqual(names(s), ['Synced']);
+  assert.deepEqual(refs(s), [['B.md', 'C.md', 'A.md']]);
+});
+
+for (const confirmed of [true, false]) {
+  test(`dropping one named pile on another asks first (${confirmed ? 'merge' : 'cancel'})`, async t => {
+    const s = await subject(t);
+    await s.p.deskService.namePile('p0', 'One');
+    await s.p.deskService.namePile('p1', 'Two');
+    s.view.installMeasurements();
+    const target = s.pile('p1'), bounds = target.getBoundingClientRect();
+    s.window.document.elementsFromPoint = () => [target, s.view.stageEl];
+    s.pointer(s.pile(), 'pointerdown', 20, 20);
+    await tick();
+    const [x, y] = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2];
+    s.pointer(s.pile(), 'pointermove', x, y);
+    s.pointer(s.pile(), 'pointerup', x, y);
+    await tick();
+    assert.deepEqual(names(s), ['One', 'Two']);
+    assert.equal(s.pile().style.translate, '');
+    const modal = s.modals.at(-1);
+    modal.onOpen();
+    [...modal.contentEl.querySelectorAll('button')].at(confirmed ? 1 : 0).click();
+    await tick();
+    assert.deepEqual(names(s), confirmed ? ['Two'] : ['One', 'Two']);
+    assert.deepEqual(refs(s), confirmed ? [['B.md', 'A.md']] : [['A.md'], ['B.md']]);
+  });
+}
+
+test('returning all filed cards asks only when a named pile would lose cards', async t => {
+  const s = await subject(t);
+  const start = s.p.deskService.snapshot;
+  await s.view.returnAllFiledCards(null);
+  assert.equal(s.modals.length, 0);
+  assert.deepEqual(refs(s), []);
+  await s.p.deskService.replace(start);
+  await s.p.deskService.namePile('p0', 'Draft');
+  for (const confirmed of [false, true]) {
+    const done = s.view.returnAllFiledCards(null);
+    const modal = s.modals.at(-1);
+    modal.onOpen();
+    assert.match(modal.contentEl.textContent, /“Draft”/);
+    [...modal.contentEl.querySelectorAll('button')].at(confirmed ? 1 : 0).click();
+    await done;
+    assert.deepEqual(refs(s), confirmed ? [[]] : [['A.md'], ['B.md']]);
+  }
+  assert.deepEqual(names(s), ['Draft']);
 });
 
 function coordinates(s,view=s.view){

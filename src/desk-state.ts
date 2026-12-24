@@ -714,8 +714,17 @@ export function deskContains(state: DeskState, cardRef: string): boolean {
 }
 
 export function deskHasFiledCards(state: DeskState): boolean {
-  return state.piles.some((pile) =>
-    pile.cards.some((card) => card.kind === "filed"));
+  return state.piles.some(pileHasFiledCards);
+}
+
+/** Names of the piles that would lose cards if every filed card were returned. */
+export function namedPilesWithFiledCards(state: DeskState): readonly string[] {
+  return state.piles.flatMap((pile) =>
+    pile.name !== undefined && pileHasFiledCards(pile) ? [pile.name] : []);
+}
+
+export function pileHasFiledCards(pile: DeskPile): boolean {
+  return pileSequence(pile).some((card) => card.kind === "filed");
 }
 
 /** Stable pseudo-random offsets keep a pile tactile without flickering on rerender. */

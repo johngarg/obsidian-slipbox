@@ -6,6 +6,26 @@ initial public beta.
 
 ## [Unreleased]
 
+### Added
+
+- Desk piles are saved. Their cards, order and positions return when Obsidian
+  restarts.
+- Name a pile from its context menu, or right-click empty space to add a named
+  pile. Named piles stay on the Desk when they are empty.
+- Cards whose notes are unavailable, for example while syncing, keep their place
+  in the pile. The pile shows how many notes were not found and can remove them.
+- Settings, bookmarks and piles changed on another device now load while Obsidian
+  is open, instead of being overwritten by the next save. The last change to the
+  piles wins. Update Slipbox Desk on every device: earlier versions remove saved
+  piles when they save.
+
+### Changed
+
+- Browsing a closed pile with its arrows no longer changes the order of its cards.
+- Filing a card keeps it in a named pile. It still leaves any other pile.
+- **Return all filed cards** asks first when a named pile would lose cards.
+- Merging piles asks first when a pile name would be removed.
+
 ## [0.16.1] - 2026-12-23
 
 ### Fixed

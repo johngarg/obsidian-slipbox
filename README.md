@@ -29,9 +29,15 @@ The strictest paper-like experience might be too extreme for some users. For thi
 | Surface | Purpose | Persistence |
 | --- | --- | --- |
 | **Deck** | Browse filed cards in address order | Derived from Markdown frontmatter |
-| **Desk** | Work with unfiled cards and temporary piles | Current Obsidian session |
+| **Desk** | Work with unfiled cards and piles | Saved with the plugin settings |
 
-The Deck is the canonical sequence, while the Desk is a temporary working area beside it. Cards on the Desk keep their filed address and remain in the Deck. Slipbox Desk integrates with Obsidian Canvas, and piles can be moved easily to an existing or new canvas.
+The Deck is the canonical sequence, while the Desk is a working area beside it. Cards on the Desk keep their filed address and remain in the Deck. Slipbox Desk integrates with Obsidian Canvas, and piles can be moved easily to an existing or new canvas.
+
+Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it, or right-click empty space to add a named pile. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
+
+If a card's note is unavailable, for example because it has not synced yet, its pile shows that a note was not found and keeps its place until the note returns. Right-click the pile and choose **Remove missing cards** to forget it.
+
+Piles are stored in the plugin's `data.json`, so they sync between devices if your sync service includes plugin settings. The last device to change a pile wins; changes from two devices are not combined. Use the same Slipbox Desk version on every device, because versions without saved piles remove them when they save.
 
 Task checkboxes in rendered cards show their saved state and cannot be toggled. Edit the Markdown in the inline editor or open the note in Obsidian to change a task.
 
@@ -57,7 +63,7 @@ A source checkout does not include the generated `main.js`. Run `npm run build` 
 3. Double-click the note body to write your note.
 4. Double-click the empty address field to file the card.
 5. Navigate the Deck by scrolling.
-6. Drag Deck cards onto the Desk to make new piles.
+6. Drag Deck cards onto the Desk to make new piles, and right-click a pile to name it.
 
 Cards can also be added to the Deck by adding a `slipbox-id` property to the Markdown note. This can also be done using **Slipbox Desk: Make active Markdown note a card**.
 
@@ -221,7 +227,7 @@ These shortcuts apply only while a Slipbox Desk view is active. You can change t
 
 ## Data and privacy
 
-Slipbox Desk works locally and offline. It makes no network requests, collects no telemetry, and does not load remote code.
+Slipbox Desk works locally and offline. It makes no network requests, collects no telemetry, and does not load remote code. Settings, bookmarks and Desk piles are stored in the plugin folder of your vault; piles refer to notes by path.
 
 ## Development
 

@@ -31,7 +31,7 @@ and forwards any excess immediately, independent of the event's size.
 ## Repeatable live comparison
 
 Use a disposable Obsidian vault and production bundles from the baseline and each
-checkpoint. Save settings, viewport, focus and session-only Desk state before
+checkpoint. Save settings, viewport, focus and open Desk piles before
 reloading the plugin. Restore them after each run. Record the bundle hash, Obsidian
 and Chromium versions, pane dimensions, display scale and filed-card count.
 

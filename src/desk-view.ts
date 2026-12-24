@@ -32,9 +32,12 @@ import {
   cyclePileTopCard,
   deskStackJitter,
   insertionIndexForPoint,
+  mergeLosesName,
   mergePiles,
   moveCardBetweenPiles,
   movePileToOrdinalBoundary,
+  pileHasFiledCards,
+  pileLabel,
   pileTopCard,
   setPilePosition,
   splitCardIntoNewPile,
@@ -51,6 +54,7 @@ import {
   type InlineFilingEditorElements,
 } from "./filing-editor.js";
 import type { FilingSessionSnapshot } from "./filing-session.js";
+import { promptForConfirmation, promptForText } from "./modals.js";
 import {
   beginPointerActionAfterGate,
   beginThresholdPointerDrag,
@@ -263,7 +267,7 @@ export class DeskRenderer {
       cls: "slipbox-desk-piles",
     });
     this.pilesAnchorEl = piles;
-    if (cardCount === 0) {
+    if (state.piles.length === 0) {
       return;
     }
 
@@ -325,6 +329,8 @@ export class DeskRenderer {
         redraw.push(i);
       } else if (
         old.top !== pile.top ||
+        old.name !== pile.name ||
+        old.missing !== pile.missing ||
         element.hasClass("is-expanded") !== expanded.has(pile.id)
       ) {
         redraw.push(i);
@@ -458,6 +464,22 @@ export class DeskRenderer {
             }
           });
       });
+      menu.addItem((item) => {
+        item
+          .setTitle("New named pile here…")
+          .setIcon("layers")
+          .setDisabled(position === null)
+          .onClick(() => {
+            if (position !== null) {
+              void this.actions.runAfterEditing("desk-new-pile", async () => {
+                const name = await promptForText(this.app, "New pile", "Pile name");
+                if (name !== null) {
+                  await this.plugin.deskService.addNamedPile(name, position);
+                }
+              });
+            }
+          });
+      });
       menu.addSeparator();
       menu.addItem((item) => {
         item
@@ -488,15 +510,22 @@ export class DeskRenderer {
     filing: FilingSessionSnapshot | null,
     viewedPath: string | null,
   ): HTMLElement {
+    const empty = pile.cards.length === 0;
     const pileEl = parent.createDiv({
       cls: `slipbox-desk-pile ${expanded ? "is-expanded" : "is-collapsed"}`,
       attr: {
         "data-pile-id": pile.id,
       },
     });
+    pileEl.toggleClass("is-empty", empty);
+    const title = pile.name ?? (
+      this.plugin.deskService.snapshot.unfiledPileId === pile.id
+        ? "Unfiled"
+        : undefined
+    );
     setCardTooltip(
       pileEl,
-      `Pile ${pileIndex + 1}, ${pile.cards.length} card${
+      `Pile ${pileIndex + 1}, ${title === undefined ? "" : `${title}, `}${pile.cards.length} card${
         pile.cards.length === 1 ? "" : "s"
       }`,
       this.plugin.settings.showTooltips,
@@ -510,8 +539,11 @@ export class DeskRenderer {
       this.applyPilePosition(pileEl, position);
     }
 
-    pileEl.setAttr("role", expanded ? "group" : "button");
-    pileEl.setAttr("aria-expanded", String(expanded));
+    pileEl.setAttr("role", expanded || empty ? "group" : "button");
+    if (!empty) {
+      pileEl.setAttr("aria-expanded", String(expanded));
+    }
+    this.renderPileLabel(pileEl, pile);
     pileEl.addEventListener("focusin", (event) => {
       const target = event.targetNode;
       if (target?.instanceOf(Element) === true && isDeskCardFocusTarget(target)) {
@@ -529,16 +561,23 @@ export class DeskRenderer {
         this.renderPileCycleButton(pileEl, pile, pileIndex, 1);
       }
     }
-    const count = pileEl.createSpan({
-      cls: "slipbox-desk-pile-count",
-      text: String(pile.cards.length),
-    });
-    setCardTooltip(
-      count,
-      `${pile.cards.length} card${pile.cards.length === 1 ? "" : "s"}`,
-      this.plugin.settings.showTooltips,
-      { placement: "top", delay: 250 },
-    );
+    if (empty) {
+      pileEl.createSpan({
+        cls: "slipbox-desk-pile-placeholder",
+        text: pile.missing === undefined ? "Drop cards here" : "Waiting for notes",
+      });
+    } else {
+      const count = pileEl.createSpan({
+        cls: "slipbox-desk-pile-count",
+        text: String(pile.cards.length),
+      });
+      setCardTooltip(
+        count,
+        `${pile.cards.length} card${pile.cards.length === 1 ? "" : "s"}`,
+        this.plugin.settings.showTooltips,
+        { placement: "top", delay: 250 },
+      );
+    }
     let dragSurface: HTMLElement = pileEl;
     if (expanded) {
       const handle = pileEl.createEl("button", {
@@ -633,6 +672,34 @@ export class DeskRenderer {
     });
     this.attachPileDragging(pileEl, dragSurface, pile);
     return pileEl;
+  }
+
+  private renderPileLabel(parent: HTMLElement, pile: DeskPile): void {
+    if (pile.name === undefined && pile.missing === undefined) {
+      return;
+    }
+    const label = parent.createDiv({ cls: "slipbox-desk-pile-label" });
+    if (pile.name !== undefined) {
+      label.createSpan({ cls: "slipbox-desk-pile-name", text: pile.name });
+    }
+    if (pile.missing !== undefined) {
+      const missing = label.createSpan({
+        cls: "slipbox-desk-pile-missing",
+        text: pile.missing.length === 1
+          ? "1 note not found"
+          : `${pile.missing.length} notes not found`,
+      });
+      const paths = pile.missing.slice(0, 5).map(({ card }) => card.cardRef);
+      const more = pile.missing.length - paths.length;
+      setCardTooltip(
+        missing,
+        `Still syncing, or deleted: ${paths.join(", ")}${
+          more > 0 ? ` and ${more} more` : ""
+        }`,
+        this.plugin.settings.showTooltips,
+        { placement: "top", delay: 250 },
+      );
+    }
   }
 
   private renderPileCycleButton(
@@ -969,13 +1036,16 @@ export class DeskRenderer {
     ) {
       menu.addSeparator();
     }
+    this.addPileNameMenuItems(menu, pile);
     this.addPileOrderingMenuItems(menu, pile);
     menu.addSeparator();
     menu.addItem((item) => {
       item
         .setTitle("Lay out pile on active Canvas")
         .setIcon("layout-dashboard")
-        .setDisabled(!this.plugin.deskCanvas.hasActiveCanvas())
+        .setDisabled(
+          pile.cards.length === 0 || !this.plugin.deskCanvas.hasActiveCanvas(),
+        )
         .onClick(() => this.actions.runAfterEditing(
           "desk-layout-active-canvas",
           () => this.plugin.deskCanvas.layoutPileOnActiveCanvas(pile.id),
@@ -985,6 +1055,7 @@ export class DeskRenderer {
       item
         .setTitle("Lay out pile on Canvas…")
         .setIcon("layout-template")
+        .setDisabled(pile.cards.length === 0)
         .onClick(() => this.actions.runAfterEditing(
           "desk-layout-canvas",
           () => this.plugin.deskCanvas.layoutPileOnCanvas(pile.id),
@@ -994,6 +1065,7 @@ export class DeskRenderer {
       item
         .setTitle("Create Canvas from pile…")
         .setIcon("file-plus-2")
+        .setDisabled(pile.cards.length === 0)
         .onClick(() => this.actions.runAfterEditing(
           "desk-create-canvas",
           () => this.plugin.deskCanvas.createCanvasFromPile(pile.id),
@@ -1004,13 +1076,59 @@ export class DeskRenderer {
       item
         .setTitle("Return filed cards in this pile")
         .setIcon("eraser")
-        .setDisabled(!pile.cards.some((card) => card.kind === "filed"))
+        .setDisabled(!pileHasFiledCards(pile))
         .onClick(() => this.actions.runAfterEditing(
           "desk-return-pile",
           () => this.plugin.deskService.clearPile(pile.id),
         ));
     });
     menu.showAtMouseEvent(event);
+  }
+
+  private addPileNameMenuItems(menu: Menu, pile: DeskPile): void {
+    const { deskService } = this.plugin;
+    if (pile.id !== deskService.snapshot.unfiledPileId) {
+      menu.addItem((item) => {
+        item
+          .setTitle(pile.name === undefined ? "Name pile…" : "Rename pile…")
+          .setIcon("pencil")
+          .onClick(() => this.actions.runAfterEditing("desk-name-pile", async () => {
+            const name = await promptForText(
+              this.app,
+              pile.name === undefined ? "Name pile" : "Rename pile",
+              "Pile name",
+              pile.name ?? "",
+            );
+            if (name !== null) {
+              await deskService.namePile(pile.id, name);
+            }
+          }));
+      });
+    }
+    if (pile.name !== undefined) {
+      const removesPile = pile.cards.length === 0 && pile.missing === undefined;
+      menu.addItem((item) => {
+        item
+          .setTitle(removesPile ? "Remove pile" : "Remove name")
+          .setIcon(removesPile ? "trash-2" : "tag")
+          .onClick(() => this.actions.runAfterEditing(
+            "desk-remove-pile-name",
+            () => deskService.namePile(pile.id, null),
+          ));
+      });
+    }
+    if (pile.missing !== undefined) {
+      menu.addItem((item) => {
+        item
+          .setTitle("Remove missing cards")
+          .setIcon("file-x")
+          .onClick(() => this.actions.runAfterEditing(
+            "desk-remove-missing",
+            () => deskService.removeMissingCards(pile.id),
+          ));
+      });
+    }
+    menu.addSeparator();
   }
 
   private showCardMenu(event: MouseEvent, pile: DeskPile, card: DeskCard): void {
@@ -1034,30 +1152,14 @@ export class DeskRenderer {
         .setTitle("Move to previous pile")
         .setIcon("arrow-left")
         .setDisabled(position.pileIndex <= 0)
-        .onClick(() => {
-          const target = state.piles[position.pileIndex - 1];
-          if (target !== undefined) {
-            this.moveAndFocus(
-              moveCardBetweenPiles(state, card.cardRef, target.id),
-              card.cardRef,
-            );
-          }
-        });
+        .onClick(() => this.moveToAdjacentPile(card.cardRef, -1));
     });
     menu.addItem((item) => {
       item
         .setTitle("Move to next pile")
         .setIcon("arrow-right")
         .setDisabled(position.pileIndex >= state.piles.length - 1)
-        .onClick(() => {
-          const target = state.piles[position.pileIndex + 1];
-          if (target !== undefined) {
-            this.moveAndFocus(
-              moveCardBetweenPiles(state, card.cardRef, target.id),
-              card.cardRef,
-            );
-          }
-        });
+        .onClick(() => this.moveToAdjacentPile(card.cardRef, 1));
     });
     menu.addItem((item) => {
       item
@@ -1066,12 +1168,12 @@ export class DeskRenderer {
         .setDisabled(pile.cards.length <= 1)
         .onClick(() => {
           const newPileId = this.plugin.deskService.createPileId();
-          const split = splitCardIntoNewPile(state, card.cardRef, newPileId);
           this.moveAndFocus(
-            setPilePosition(split, newPileId, {
-              x: pileOrigin.x + 38,
-              y: pileOrigin.y + 38,
-            }),
+            (current) => setPilePosition(
+              splitCardIntoNewPile(current, card.cardRef, newPileId),
+              newPileId,
+              { x: pileOrigin.x + 38, y: pileOrigin.y + 38 },
+            ),
             card.cardRef,
           );
         });
@@ -1318,6 +1420,22 @@ export class DeskRenderer {
           },
           onDrop: (upEvent) => {
             this.suppressClickUntil = upEvent.win.performance.now() + 400;
+            const targetId = this.pileMergeTarget(
+              pile.id,
+              upEvent.clientX,
+              upEvent.clientY,
+              element,
+            );
+            if (targetId !== null && mergeLosesName(
+              this.plugin.deskService.snapshot,
+              pile.id,
+              targetId,
+            )) {
+              element.setCssProps({ translate: "" });
+              this.clearDropCues();
+              void this.confirmMerge(pile.id, targetId);
+              return;
+            }
             const next = this.pileDropState(
               pile.id,
               upEvent.clientX,
@@ -1383,18 +1501,47 @@ export class DeskRenderer {
     newPosition: DeskPilePosition,
   ) {
     const state = this.plugin.deskService.snapshot;
+    const targetId = this.pileMergeTarget(sourcePileId, x, y, dragged);
+    return targetId === null
+      ? setPilePosition(state, sourcePileId, newPosition)
+      : mergePiles(state, sourcePileId, targetId);
+  }
+
+  private pileMergeTarget(
+    sourcePileId: string,
+    x: number,
+    y: number,
+    dragged: HTMLElement,
+  ): string | null {
     const target = this.elementsBelowPoint(x, y, dragged)
       .find((element) =>
         element.matches(".slipbox-desk-pile") &&
         (element as HTMLElement).dataset.pileId !== sourcePileId,
       ) as HTMLElement | undefined;
-    const targetId = target?.dataset.pileId;
-    if (target !== undefined && targetId !== undefined) {
-      if (isPointInPileMergeRegion(target, x, y)) {
-        return mergePiles(state, sourcePileId, targetId);
-      }
+    return target !== undefined && isPointInPileMergeRegion(target, x, y)
+      ? target.dataset.pileId ?? null
+      : null;
+  }
+
+  private async confirmMerge(
+    sourcePileId: string,
+    targetPileId: string,
+  ): Promise<void> {
+    const state = this.plugin.deskService.snapshot;
+    const source = pileLabel(state, sourcePileId);
+    const target = pileLabel(state, targetPileId);
+    if (await promptForConfirmation(
+      this.app,
+      "Merge piles?",
+      `The cards in “${source}” go to the end of “${target}”, and the name “${source}” is removed.`,
+      "Merge piles",
+    )) {
+      await this.plugin.deskService.replace(mergePiles(
+        this.plugin.deskService.snapshot,
+        sourcePileId,
+        targetPileId,
+      ));
     }
-    return setPilePosition(state, sourcePileId, newPosition);
   }
 
   private updateCardDropCues(
@@ -1524,9 +1671,25 @@ export class DeskRenderer {
     this.rootEl?.removeClass("is-dragging-item");
   }
 
-  private moveAndFocus(nextState: DeskState, cardRef: string): void {
+  private moveToAdjacentPile(cardRef: string, offset: -1 | 1): void {
+    this.moveAndFocus((state) => {
+      const position = cardPosition(state, cardRef);
+      const target = position === null
+        ? undefined
+        : state.piles[position.pileIndex + offset];
+      return target === undefined
+        ? state
+        : moveCardBetweenPiles(state, cardRef, target.id);
+    }, cardRef);
+  }
+
+  /** The Desk can change while a menu is open, so moves start from its latest state. */
+  private moveAndFocus(
+    move: (state: DeskState) => DeskState,
+    cardRef: string,
+  ): void {
     void this.actions.runAfterEditing("desk-menu-move-card", async () => {
-      await this.plugin.deskService.replace(nextState);
+      await this.plugin.deskService.replace(move(this.plugin.deskService.snapshot));
       const ownerWindow = this.rootEl?.win;
       ownerWindow?.requestAnimationFrame(() => {
         findDeskCard(this.rootEl, cardRef)?.focus({ preventScroll: true });

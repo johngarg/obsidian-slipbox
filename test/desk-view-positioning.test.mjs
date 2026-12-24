@@ -440,3 +440,94 @@ for(const orientation of ['horizontal','vertical'])for(const model of ['drawer',
     }
   });
 }
+
+test('a confirmation for Draft cannot clear a newly synced Chapter pile', async t => {
+  const s = await subject(t);
+  const desk = s.p.deskService;
+  await desk.namePile('p0', 'Draft');
+  const done = s.view.returnAllFiledCards(null);
+  const modal = s.modals.at(-1);
+  modal.onOpen();
+  assert.match(modal.contentEl.textContent, /“Draft”/);
+  assert.doesNotMatch(modal.contentEl.textContent, /Chapter/);
+  const filed = s.p.index.snapshot.filed;
+  filed.forEach(({ file }) => { file.stat = { mtime: 1 }; });
+  desk.restore({ piles: [
+    { id: 'p0', name: 'Draft', cards: [{ path: 'A.md', kind: 'filed' }] },
+    { id: 'p2', name: 'Chapter', cards: [{ path: 'C.md', kind: 'filed' }] },
+  ], unfiledPileId: null });
+  desk.reconcile({ filed, unfiled: [] });
+  assert.deepEqual(plain(desk.pathsInPile('p2')), ['C.md']);
+  modal.contentEl.querySelector('button.mod-cta').click();
+  await done;
+  assert.deepEqual(plain(desk.pathsInPile('p2')), ['C.md']);
+});
+
+test('a merge confirmation cannot discard a changed source name', async t => {
+  const s = await subject(t);
+  const desk = s.p.deskService;
+  await desk.namePile('p0', 'Notes');
+  await desk.namePile('p1', 'Chapter');
+  const done = s.view.deskRenderer.confirmMerge('p0', 'p1');
+  const modal = s.modals.at(-1);
+  modal.onOpen();
+  assert.match(modal.contentEl.textContent, /“Notes”/);
+  await desk.namePile('p0', 'Ideas');
+  modal.contentEl.querySelector('button.mod-cta').click();
+  await done;
+  assert.deepEqual(names(s), ['Ideas', 'Chapter']);
+});
+
+test('returning cards checks for new filed cards even if the pile name stays the same', async t => {
+  const s = await subject(t);
+  const desk = s.p.deskService;
+  await desk.namePile('p0', 'Draft');
+  const done = s.view.returnAllFiledCards(null);
+  const modal = s.modals.at(-1);
+  modal.onOpen();
+  const [first, second] = desk.snapshot.piles;
+  await desk.replace({ ...desk.snapshot, piles: [
+    { ...first, cards: [...first.cards, { cardRef: 'C.md', kind: 'filed' }] }, second,
+  ] });
+  modal.contentEl.querySelector('button.mod-cta').click();
+  await done;
+  assert.deepEqual(refs(s), [['A.md', 'C.md'], ['B.md']]);
+});
+
+test('changing only the position of a merge target keeps the confirmation valid', async t => {
+  const s = await subject(t);
+  const desk = s.p.deskService;
+  await desk.namePile('p0', 'One');
+  await desk.namePile('p1', 'Two');
+  const done = s.view.deskRenderer.confirmMerge('p0', 'p1');
+  const modal = s.modals.at(-1);
+  modal.onOpen();
+  const [source, target] = desk.snapshot.piles;
+  const position = { x: 17, y: 29 };
+  await desk.replace({ ...desk.snapshot, piles: [source, { ...target, position }] });
+  modal.contentEl.querySelector('button.mod-cta').click();
+  await done;
+  assert.deepEqual(refs(s), [['B.md', 'A.md']]);
+  assert.deepEqual(plain(desk.snapshot.piles[0].position), position);
+});
+
+test('paging near the end of a large closed pile takes linear work and wraps the stack', async t => {
+  const s = await subject(t);
+  const desk = s.p.deskService;
+  let reads = 0;
+  const paths = [...Array.from({ length: 998 }, (_, i) => `Note ${i}.md`), 'C.md', 'A.md'];
+  const cards = paths.map(path => ({
+    kind: 'filed',
+    get cardRef() { reads++; return path; },
+  }));
+  const pile = { ...desk.snapshot.piles[0], cards, top: 'A.md' };
+  await desk.replace({ ...desk.snapshot, piles: [pile] });
+  reads = 0;
+  s.pile().querySelector('.slipbox-desk-pile-cycle.is-previous').click();
+  await tick();
+  assert.equal(s.pile().querySelector('.slipbox-desk-card').dataset.cardRef, 'C.md');
+  assert.equal(s.pile().querySelectorAll('.slipbox-desk-stack-layer').length, 7);
+  assert.equal(desk.snapshot.piles[0].cards, cards);
+  // Count path reads across cycling, focus and rendering instead of timing the machine.
+  assert.ok(reads < 10 * cards.length, `Read ${reads} paths for ${cards.length} cards`);
+});

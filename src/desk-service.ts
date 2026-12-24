@@ -165,20 +165,9 @@ export class DeskService {
     await this.replace(removeMissingCards(this.current, pileId));
   }
 
-  /**
-   * Take a note that disappeared from the vault off the Desk. This is not
-   * saved: a rename on another device can arrive as a deletion followed by a
-   * new note, before the piles that name the new path.
-   */
-  removePath(path: string): void {
-    this.current = removeDeskPath(this.current, path);
-  }
-
   /** Take a card that the user deleted through Slipbox off the saved Desk. */
   forgetPath(path: string): void {
-    this.removePath(path);
-    // The vault event may already have removed it, leaving nothing to compare.
-    this.environment.changed();
+    this.commit(removeDeskPath(this.current, path));
   }
 
   /** A filed card returns to the Deck, unless its pile is named. */

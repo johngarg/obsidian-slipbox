@@ -79,11 +79,18 @@ export function pileSequence(
   return sequence;
 }
 
+/** A missing or stale selection falls back to the first available card. */
+export function pileTopIndex(pile: Pick<DeskPile, "cards" | "top">): number {
+  if (pile.cards.length === 0) return -1;
+  if (pile.top === undefined) return 0;
+  return Math.max(0, pile.cards.findIndex((card) => card.cardRef === pile.top));
+}
+
 /** The card a closed pile shows. Browsing a closed pile never changes its order. */
 export function pileTopCard(
   pile: Pick<DeskPile, "cards" | "top">,
 ): DeskCard | undefined {
-  return pile.cards.find((card) => card.cardRef === pile.top) ?? pile.cards[0];
+  return pile.cards[pileTopIndex(pile)];
 }
 
 /** True when a card is visible: its pile is open, or it is on top of a closed one. */
@@ -256,8 +263,7 @@ export function cyclePileTopCard(
   if (pile === undefined || pile.cards.length < 2) {
     return state;
   }
-  const current = pile.cards.findIndex((card) =>
-    card.cardRef === pileTopCard(pile)?.cardRef);
+  const current = pileTopIndex(pile);
   const next = pile.cards[
     (current + direction + pile.cards.length) % pile.cards.length
   ]!;
@@ -728,7 +734,8 @@ export function namedPilesWithFiledCards(state: DeskState): readonly string[] {
 }
 
 export function pileHasFiledCards(pile: DeskPile): boolean {
-  return pileSequence(pile).some((card) => card.kind === "filed");
+  return pile.cards.some((card) => card.kind === "filed") ||
+    pile.missing?.some(({ card }) => card.kind === "filed") === true;
 }
 
 /** Stable pseudo-random offsets keep a pile tactile without flickering on rerender. */

@@ -12,7 +12,7 @@ import {
   pileTopCard,
   setPilePosition,
 } from "../src/desk-state.js";
-import { saveDesk, type SavedDesk } from "../src/desk-storage.js";
+import { deskNeedsSaving, saveDesk, type SavedDesk } from "../src/desk-storage.js";
 
 const FILE = { path: "A.md" } as TFile;
 const SNAPSHOT = { filed: [], unfiled: [] } as unknown as VaultCardIndex;
@@ -78,7 +78,7 @@ describe("DeskService", () => {
     const initial = service.snapshot;
     service.initializePilePositions(new Map([["a", {x:NaN,y:1}]]));
     assert.equal(service.snapshot, initial);
-    service.removePath("A.md");
+    service.forgetPath("A.md");
     const removed = service.snapshot;
     service.initializePilePositions(new Map([["a", {x:10,y:20}]]));
     assert.equal(service.snapshot, removed);
@@ -109,7 +109,7 @@ describe("DeskService", () => {
     assert.deepEqual(service.pathsInPile(id), ["Folder/A.md"]);
     service.renamePath("Folder", "Archive");
     assert.deepEqual(service.pathsInPile(id), ["Archive/A.md"]);
-    service.removePath("Archive");
+    service.forgetPath("Archive");
     assert.deepEqual(service.pathsInPile(id), []);
     assert.equal(publications(), 1);
     assert.notEqual(service.createPileId(), service.createPileId());
@@ -137,8 +137,9 @@ describe("DeskService", () => {
       ["a rename elsewhere", false, () => service.renamePath("Other.md", "Another.md")],
       ["a note missing from the vault", false, () => service.reconcile(vault([], ["U.md", "V.md"]))],
       ["a returning note", false, () => service.reconcile(vault(["B.md"], ["U.md", "V.md"]))],
-      ["a deletion seen in the vault", false, () => service.removePath("V.md")],
+      ["a deletion seen in the vault", false, () => service.reconcile(vault(["B.md"], ["U.md"]))],
       ["a deletion through Slipbox", true, () => service.forgetPath("V.md")],
+      ["deleting a card outside the Desk", false, () => service.forgetPath("Other.md")],
       ["cleared cards", true, () => service.clearFiledCards()],
       ["nothing left to clear", false, () => service.clearFiledCards()],
     ];
@@ -167,14 +168,19 @@ describe("DeskService", () => {
       unfiledPileId: "home",
     };
     const { service, changes } = subject(true, saved);
+    const waiting = service.snapshot;
     assert.deepEqual(service.pathsInPile("draft"), []);
     assert.deepEqual(saveDesk(service.snapshot), saved);
     service.reconcile(vault(["C.md"], ["U.md", "V.md"]));
+    assert.equal(deskNeedsSaving(waiting, service.snapshot), false);
     assert.deepEqual(service.pathsInPile("home"), ["V.md", "U.md"]);
     service.reconcile(vault(["C.md", "A.md", "B.md"], ["U.md", "V.md"]));
     assert.deepEqual(service.pathsInPile("draft"), ["A.md", "B.md", "C.md"]);
     assert.deepEqual(saveDesk(service.snapshot), saved);
+    assert.equal(deskNeedsSaving(waiting, service.snapshot), false);
     assert.equal(changes(), 0);
+    service.fileCard("V.md");
+    assert.equal(deskNeedsSaving(waiting, service.snapshot), true);
   });
 
   test("adopts piles from another device, keeping open piles and the card on show", async () => {

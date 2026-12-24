@@ -1,5 +1,5 @@
 import { findDeskCard } from "./dom.js";
-import { Menu, TFile, setIcon, type App } from "obsidian";
+import { Menu, Notice, TFile, setIcon, type App } from "obsidian";
 import { CardLinkPresenter } from "./card-link-presenter.js";
 
 import type { BookmarkService } from "./bookmark-service.js";
@@ -18,6 +18,7 @@ import { CardSignatureManager } from "./card-signature.js";
 import { cardHeaderTitle } from "./card-title.js";
 import { clearCardTooltip, setCardTooltip } from "./card-tooltip.js";
 import type { DeskCanvasService } from "./desk-canvas-service.js";
+import { mergeTargetsChanged } from "./desk-confirmation.js";
 import {
   cardDropTargetPile,
   coveredDeskDragTarget,
@@ -38,7 +39,7 @@ import {
   movePileToOrdinalBoundary,
   pileHasFiledCards,
   pileLabel,
-  pileTopCard,
+  pileTopIndex,
   setPilePosition,
   splitCardIntoNewPile,
   type DeskCard,
@@ -544,18 +545,19 @@ export class DeskRenderer {
       pileEl.setAttr("aria-expanded", String(expanded));
     }
     this.renderPileLabel(pileEl, title, pile.missing);
+    const topIndex = pileTopIndex(pile);
+    const top = pile.cards[topIndex];
     pileEl.addEventListener("focusin", (event) => {
       const target = event.targetNode;
       if (target?.instanceOf(Element) === true && isDeskCardFocusTarget(target)) {
         return;
       }
-      const top = pileTopCard(pile);
       if (top !== undefined) {
         this.actions.focusDeskCard(top.cardRef, pile.id);
       }
     });
     if (!expanded) {
-      this.renderStackLayers(pileEl, pile);
+      this.renderStackLayers(pileEl, pile, topIndex);
       if (pile.cards.length > 1) {
         this.renderPileCycleButton(pileEl, pile, pileIndex, -1);
         this.renderPileCycleButton(pileEl, pile, pileIndex, 1);
@@ -614,9 +616,7 @@ export class DeskRenderer {
     const sequence = pileEl.createDiv({
       cls: "slipbox-desk-sequence",
     });
-    const top = pileTopCard(pile);
-    pile.cards.forEach((card, cardIndex) => {
-      if (!expanded && card !== top) return;
+    const render = (card: DeskCard, cardIndex: number) => {
       this.renderCard(
         sequence,
         pile,
@@ -627,7 +627,9 @@ export class DeskRenderer {
         filing,
         viewedPath,
       );
-    });
+    };
+    if (expanded) pile.cards.forEach(render);
+    else if (top !== undefined) render(top, topIndex);
 
     pileEl.addEventListener("click", (event) => {
       if (event.win.performance.now() < this.suppressClickUntil) {
@@ -664,7 +666,6 @@ export class DeskRenderer {
       }
       event.preventDefault();
       event.stopPropagation();
-      const top = pileTopCard(pile);
       if (top !== undefined) {
         this.actions.focusDeskCard(top.cardRef, pile.id);
       }
@@ -1005,14 +1006,9 @@ export class DeskRenderer {
     this.attachCardDragging(miniature, pile, card, expanded);
   }
 
-  private renderStackLayers(parent: HTMLElement, pile: DeskPile): void {
-    const top = pile.cards.findIndex((card) => card === pileTopCard(pile));
-    const hiddenCards = [
-      ...pile.cards.slice(top + 1),
-      ...pile.cards.slice(0, Math.max(0, top)),
-    ].slice(0, 7);
-    hiddenCards.forEach((card, index) => {
-      const depth = index + 1;
+  private renderStackLayers(parent: HTMLElement, pile: DeskPile, top: number): void {
+    for (let depth = 1; depth <= 7 && depth < pile.cards.length; depth++) {
+      const card = pile.cards[(top + depth) % pile.cards.length]!;
       const jitter = deskStackJitter(card.cardRef, depth);
       const layer = parent.createDiv({
         cls: "slipbox-desk-stack-layer",
@@ -1025,7 +1021,7 @@ export class DeskRenderer {
         "--slipbox-stack-tilt",
         `${jitter.rotationDegrees}deg`,
       );
-    });
+    }
   }
 
   private showPileMenu(
@@ -1535,18 +1531,20 @@ export class DeskRenderer {
     const { unfiledPileLabel } = this.plugin.settings;
     const source = pileLabel(state, sourcePileId, unfiledPileLabel);
     const target = pileLabel(state, targetPileId, unfiledPileLabel);
-    if (await promptForConfirmation(
+    if (!(await promptForConfirmation(
       this.app,
       "Merge piles?",
       `The cards in “${source}” go to the end of “${target}”, and the name “${source}” is removed.`,
       "Merge piles",
-    )) {
-      await this.plugin.deskService.replace(mergePiles(
-        this.plugin.deskService.snapshot,
-        sourcePileId,
-        targetPileId,
-      ));
+    ))) {
+      return;
     }
+    const current = this.plugin.deskService.snapshot;
+    if (mergeTargetsChanged(state, current, sourcePileId, targetPileId)) {
+      new Notice("The piles changed. Review them before merging.");
+      return;
+    }
+    await this.plugin.deskService.replace(mergePiles(current, sourcePileId, targetPileId));
   }
 
   private updateCardDropCues(

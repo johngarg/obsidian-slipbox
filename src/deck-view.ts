@@ -103,6 +103,7 @@ import {
 import {
   DeckViewport,
 } from "./deck-viewport.js";
+import { returnTargetsChanged } from "./desk-confirmation.js";
 import {
   collapseAllPiles,
   cyclePileTopCard,
@@ -1464,7 +1465,8 @@ export class DeckView extends ItemView {
   }
 
   private async returnAllFiledCards(card: FiledCard | null): Promise<void> {
-    const names = namedPilesWithFiledCards(this.plugin.deskService.snapshot);
+    const before = this.plugin.deskService.snapshot;
+    const names = namedPilesWithFiledCards(before);
     if (names.length > 0 && !(await promptForConfirmation(
       this.app,
       "Return all filed cards?",
@@ -1473,6 +1475,10 @@ export class DeckView extends ItemView {
       }. Named piles stay on the Desk, and no notes are deleted.`,
       "Return cards",
     ))) {
+      return;
+    }
+    if (returnTargetsChanged(before, this.plugin.deskService.snapshot)) {
+      new Notice("The piles changed. Review them before returning filed cards.");
       return;
     }
     if (

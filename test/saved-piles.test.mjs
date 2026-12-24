@@ -119,7 +119,9 @@ test('saving a bookmark or a setting keeps the piles', async () => {
   await draft(s);
   await s.elapse();
   const { desk } = disk.data.state;
-  s.desk.removePath('B.md');
+  s.emit('vault:create', s.add('Another.md', ''));
+  await s.elapse();
+  assert.ok(s.desk.contains('Another.md'));
   await s.plugin.bookmarks.add('A.md');
   assert.deepEqual(disk.data.state, { bookmarks: [{ path: 'A.md' }], desk });
   await s.plugin.updateSettings({ ...s.plugin.settings, deskCardSize: 'large' });
@@ -200,4 +202,156 @@ test('unusable data and data from an older release never clear the piles', async
   }
   await s.plugin.bookmarks.add('A.md');
   assert.deepEqual(disk.data.state.desk, saved.state.desk);
+});
+
+test('a temporary live removal keeps its slot through a later pile edit', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  await draft(s);
+  await s.elapse();
+  const original = s.piles()[1];
+  const file = s.files.get('A.md');
+  s.files.delete(file.path);
+  s.emit('vault:delete', file);
+  await s.elapse();
+  const missing = s.piles()[1].missing;
+  assert.equal(disk.writes, 1);
+  await s.desk.addNamedPile('While missing');
+  await s.elapse();
+  assert.deepEqual(disk.data.state.desk.piles[1].cards.map(c => c.path), original.cards);
+  s.emit('vault:create', s.add('A.md', '1'));
+  await s.elapse();
+  await s.desk.addNamedPile('Other');
+  await s.quit();
+  const restarted = await device(disk, notes);
+  assert.deepEqual({ missing, returned: s.piles()[1], restarted: restarted.piles()[1] },
+    { missing: ['A.md'], returned: original, restarted: original });
+});
+
+test('only a confirmed deletion through Slipbox forgets the missing slot', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  await draft(s);
+  await s.elapse();
+  const file = s.files.get('A.md');
+  s.plugin.app.fileManager = { promptForDeletion: async () => false };
+  assert.equal(await s.plugin.cards.delete(file), false);
+  assert.ok(s.desk.contains(file.path));
+  s.plugin.app.fileManager.promptForDeletion = async () => {
+    s.files.delete(file.path);
+    s.emit('vault:delete', file);
+    await s.elapse();
+    assert.deepEqual(s.piles()[1].missing, ['A.md']);
+    return true;
+  };
+  assert.equal(await s.plugin.cards.delete(file), true);
+  await s.quit();
+  const restarted = await device(disk, notes);
+  assert.deepEqual(restarted.piles()[1], { name: 'Draft', cards: ['C.md', 'B.md'], missing: [] });
+});
+
+// Hold a view publication open so that the next index refresh queues behind it.
+// The external file has already been read when the next user action happens.
+async function queueExternalRename(s, disk) {
+  const plugin = s.plugin;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const publish = plugin.refreshDeckViews.bind(plugin);
+  plugin.refreshDeckViews = async (...args) => {
+    plugin.refreshDeckViews = publish;
+    await gate;
+    return publish(...args);
+  };
+  const rendering = plugin.indexRuntime.refresh();
+  disk.data = plain(disk.data);
+  disk.data.state.desk.piles.at(-1).name = 'Remote';
+  const reload = plugin.onExternalSettingsChange();
+  await s.settle();
+  return async () => { release(); await Promise.all([rendering, reload]); };
+}
+
+test('a pending local edit still wins if saved during a queued reload', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  const id = await draft(s);
+  await s.elapse();
+  await s.desk.namePile(id, 'Local');
+  const finish = await queueExternalRename(s, disk);
+  await s.elapse();
+  assert.equal(disk.data.state.desk.piles.at(-1).name, 'Local');
+  await finish();
+  await s.plugin.bookmarks.add('A.md');
+  assert.deepEqual([s.piles().at(-1).name, disk.data.state.desk.piles.at(-1).name],
+    ['Local', 'Local']);
+});
+
+test('a bookmark save during a queued reload preserves the incoming piles', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  await draft(s);
+  await s.elapse();
+  const finish = await queueExternalRename(s, disk);
+  const saving = s.plugin.bookmarks.add('A.md');
+  await s.settle();
+  await finish();
+  await saving;
+  assert.deepEqual(disk.data.state.bookmarks, [{ path: 'A.md' }]);
+  assert.deepEqual([s.piles().at(-1).name, disk.data.state.desk.piles.at(-1).name],
+    ['Remote', 'Remote']);
+});
+
+test('a new local edit supersedes an accepted rename waiting for the index', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  const id = await draft(s);
+  await s.elapse();
+  const finish = await queueExternalRename(s, disk);
+  await s.desk.namePile(id, 'Later');
+  await s.elapse();
+  await finish();
+  assert.equal(s.piles().at(-1).name, 'Later');
+  assert.equal(disk.data.state.desk.piles.at(-1).name, 'Later');
+});
+
+test('a bookmark added during the external read saves with the incoming Desk and settings', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  await draft(s);
+  await s.elapse();
+  const incoming = plain(disk.data);
+  incoming.state.desk.piles.at(-1).name = 'Remote';
+  incoming.settings.deskCardSize = 'large';
+  let release;
+  s.plugin.loadData = () => new Promise(resolve => { release = resolve; });
+  const reload = s.plugin.onExternalSettingsChange();
+  const saving = s.plugin.bookmarks.add('C.md');
+  await s.settle();
+  assert.equal(disk.writes, 1);
+  release(incoming);
+  await Promise.all([saving, reload]);
+  assert.deepEqual(disk.data.state.bookmarks, [{ path: 'C.md' }]);
+  assert.equal(disk.data.settings.deskCardSize, 'large');
+  assert.equal(disk.data.state.desk.piles.at(-1).name, 'Remote');
+});
+
+test('an earlier external read finishing last cannot undo a newer reload', async () => {
+  const disk = {};
+  const s = await device(disk, notes);
+  await draft(s);
+  await s.elapse();
+  const previous = plain(disk.data);
+  const load = s.plugin.loadData;
+  let release;
+  s.plugin.loadData = () => new Promise(resolve => { release = resolve; });
+  const earlier = s.plugin.onExternalSettingsChange();
+  s.plugin.loadData = load;
+  disk.data.state.desk.piles.at(-1).name = 'Latest';
+  disk.data.settings.deskCardSize = 'large';
+  disk.data.state.bookmarks = [{ path: 'B.md' }];
+  await s.plugin.onExternalSettingsChange();
+  release(previous);
+  await earlier;
+  assert.equal(s.piles().at(-1).name, 'Latest');
+  assert.equal(s.plugin.settings.deskCardSize, 'large');
+  assert.deepEqual(plain(s.plugin.bookmarks.items), [{ path: 'B.md' }]);
 });

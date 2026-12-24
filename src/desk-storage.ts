@@ -82,10 +82,22 @@ export function restoreDesk(
 }
 
 export function deskNeedsSaving(before: DeskState, after: DeskState): boolean {
-  return before.unfiledPileId !== after.unfiledPileId || (
-    before.piles !== after.piles &&
-    JSON.stringify(saveDesk(before)) !== JSON.stringify(saveDesk(after))
-  );
+  if (before.unfiledPileId !== after.unfiledPileId ||
+      before.piles.length !== after.piles.length) return true;
+  return before.piles !== after.piles && before.piles.some((pile, index) => {
+    const next = after.piles[index]!;
+    if (pile === next) return false;
+    if (pile.id !== next.id || pile.name !== next.name ||
+        pile.position?.x !== next.position?.x || pile.position?.y !== next.position?.y) {
+      return true;
+    }
+    // Paging a closed pile changes only its top. Avoid serializing the Desk.
+    if (pile.cards === next.cards && pile.missing === next.missing) return false;
+    const left = pileSequence(pile);
+    const right = pileSequence(next);
+    return left.length !== right.length || left.some((card, i) =>
+      card.cardRef !== right[i]!.cardRef || card.kind !== right[i]!.kind);
+  });
 }
 
 /** Load valid piles and discard every other stored shape. */

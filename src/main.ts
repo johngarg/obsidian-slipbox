@@ -76,7 +76,8 @@ export default class SlipboxPlugin extends Plugin {
   private cardSpreadSaveTimer: number | null = null;
   private startupDeckMode: DeckPositionMode | null = null;
   indexRuntime!: CardIndexRuntime;
-  private dataWriter!: SerializedPluginDataWriter<SlipboxPluginData>;
+  private dataWriter!: SerializedPluginDataWriter<void>;
+  private externalRead: Promise<SlipboxPluginData | null> | null = null;
   inlineEdits!: InlineEditRegistry<DeckView>;
   bookmarks!: BookmarkService;
   deskService!: DeskService;
@@ -99,8 +100,8 @@ export default class SlipboxPlugin extends Plugin {
         new Notice(`Could not refresh the card index: ${errorMessage(error)}`);
       },
     });
-    this.dataWriter = new SerializedPluginDataWriter({
-      write: (pluginData) => this.saveData(pluginData),
+    this.dataWriter = new SerializedPluginDataWriter<void>({
+      write: () => this.writeState(),
       reportError: (error) => {
         new Notice(`Could not save Slipbox Desk state: ${errorMessage(error)}`);
       },
@@ -320,31 +321,43 @@ export default class SlipboxPlugin extends Plugin {
    * reloaded together; otherwise the next save would undo the other change.
    */
   override async onExternalSettingsChange(): Promise<void> {
-    let value: unknown;
-    try {
-      value = await this.loadData();
-    } catch {
-      // The file may be half written. Obsidian reports its next change too.
-      return;
-    }
-    const data = currentPluginData(value);
-    if (data === null) {
-      return;
-    }
-    const impact = this.applySettings(this.cardSpreadSaveTimer === null
-      ? data.settings
-      : { ...data.settings, cardSpread: this.settings.cardSpread });
-    this.bookmarks.load(data.state.bookmarks);
+    const settings = this.settings;
+    const bookmarks = this.bookmarks.items;
+    const localDeskPending = this.deskSaver.pending;
+    const read = this.readExternalData();
+    this.externalRead = read;
+    const data = await read;
+    if (this.externalRead !== read) return;
+    this.externalRead = null;
+    if (data === null) return;
+
+    // Choose the saved copy before yielding to the index. A bookmark save
+    // while a previous render finishes must already carry these piles.
     const { desk } = data.state;
+    const accepted = desk !== undefined && !localDeskPending && this.deskSaver.accept(desk);
+    const next = this.cardSpreadSaveTimer === null
+      ? data.settings
+      : { ...data.settings, cardSpread: this.settings.cardSpread };
+    const impact = this.settings === settings ? this.applySettings(next) : "none";
+    if (this.bookmarks.items === bookmarks) this.bookmarks.load(data.state.bookmarks);
     await this.indexRuntime.refresh({
       reason: impact === "ordering" ? "ordering" : "index",
       afterReconcile: (snapshot) => {
-        if (desk !== undefined && this.deskSaver.accept(desk)) {
+        if (accepted && this.deskSaver.isCurrent(desk)) {
           this.deskService.restore(desk);
           this.deskService.reconcile(snapshot);
         }
       },
     });
+  }
+
+  private async readExternalData(): Promise<SlipboxPluginData | null> {
+    try {
+      return currentPluginData(await this.loadData());
+    } catch {
+      // The file may be half written. Obsidian reports its next change too.
+      return null;
+    }
   }
 
   /** Keep settings and index config aligned; callers persist and refresh. */
@@ -632,23 +645,29 @@ export default class SlipboxPlugin extends Plugin {
     }
   }
 
-  private async persistState(): Promise<PluginDataWriteResult> {
+  private persistState(): Promise<PluginDataWriteResult> {
+    return this.dataWriter.save();
+  }
+
+  private async writeState(): Promise<void> {
+    // Snapshot when the write actually starts. Wait only for data, never for
+    // view rendering, and include any newer read that arrived in the meantime.
+    while (this.externalRead !== null) await this.externalRead;
     const write = this.deskSaver.beginWrite();
-    const result = await this.dataWriter.save({
+    await this.saveData({
       schemaVersion: SLIPBOX_DATA_SCHEMA_VERSION,
       settings: this.settings,
       state: {
         bookmarks: this.bookmarks.items,
         ...(write.desk === null ? {} : { desk: write.desk }),
       },
-    });
-    write.finish(result);
-    return result;
+    } satisfies SlipboxPluginData);
+    write.finish("saved");
   }
 
   private handleDeletedFile(file: TAbstractFile): void {
     this.inlineEdits.handlePathDeletion(file.path);
-    this.deskService.removePath(file.path);
+    // Sync can temporarily remove a note. Let the index mark its slot missing.
     for (const view of this.deckViews()) {
       view.handlePathDeletion(file.path);
     }

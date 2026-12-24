@@ -37,7 +37,9 @@ Piles keep their names, cards, order and positions when Obsidian restarts. Right
 
 If a card's note is unavailable, for example because it has not synced yet, its pile shows that a note was not found and keeps its place until the note returns. Right-click the pile and choose **Remove missing cards** to forget it.
 
-Piles are stored in the plugin's `data.json`, so they sync between devices if your sync service includes plugin settings. The last device to change a pile wins; changes from two devices are not combined. Use the same Slipbox Desk version on every device, because versions without saved piles remove them when they save.
+Piles are stored in the plugin's `data.json`, so they sync between devices if your sync service includes plugin settings. A pending local pile edit takes precedence over an incoming Desk. Otherwise the latest saved Desk wins. Slipbox does not combine arrangements from two devices. Use the same Slipbox Desk version on every device, because versions without saved piles remove them when they save.
+
+Suppose **Return all filed cards** asks you to confirm that Draft will lose cards. While the question is open, a second named pile with filed cards arrives from another device. Slipbox cancels the command when you confirm, so you can review both piles and try again. The same safeguard applies if a pile's name or contents change while you confirm a merge.
 
 Task checkboxes in rendered cards show their saved state and cannot be toggled. Edit the Markdown in the inline editor or open the note in Obsidian to change a task.
 

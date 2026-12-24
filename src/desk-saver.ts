@@ -79,6 +79,11 @@ export class DeskSaver {
     return true;
   }
 
+  /** A queued refresh may outlive either a local edit or a newer reload. */
+  isCurrent(saved: SavedDesk): boolean {
+    return this.saved === saved && !this.pending;
+  }
+
   private cancelTimer(): void {
     if (this.timer !== null) {
       this.environment.cancelScheduled(this.timer);

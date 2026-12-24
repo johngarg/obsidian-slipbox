@@ -36,8 +36,6 @@ import {
   mergeLosesName,
   mergePiles,
   moveCardBetweenPiles,
-  movePileToOrdinalBoundary,
-  pileHasFiledCards,
   pileLabel,
   pileTopIndex,
   setPilePosition,
@@ -56,6 +54,11 @@ import {
 } from "./filing-editor.js";
 import type { FilingSessionSnapshot } from "./filing-session.js";
 import { promptForConfirmation, promptForText } from "./modals.js";
+import {
+  addPileMenuItems,
+  addPileOrderingMenuItems,
+  type PileMenuEnvironment,
+} from "./pile-menu.js";
 import {
   beginPointerActionAfterGate,
   beginThresholdPointerDrag,
@@ -124,6 +127,7 @@ export class DeskRenderer {
   private pendingCardClickWindow: Window | null = null;
   private readonly cardSignatures: CardSignatureManager;
 
+  private readonly pileMenu: PileMenuEnvironment;
   private readonly links: CardLinkPresenter;
 
   constructor(
@@ -131,6 +135,12 @@ export class DeskRenderer {
     private readonly plugin: DeskViewHost,
     private readonly actions: DeskViewActions,
   ) {
+    this.pileMenu = {
+      app: this.app,
+      desk: this.plugin.deskService,
+      canvas: this.plugin.deskCanvas,
+      runAfterEditing: (reason, action) => this.actions.runAfterEditing(reason, action),
+    };
     this.links = new CardLinkPresenter({
       app: this.app, index: this.plugin.index, cards: this.plugin.cards,
       settings: () => this.plugin.settings,
@@ -1036,99 +1046,8 @@ export class DeskRenderer {
     ) {
       menu.addSeparator();
     }
-    this.addPileNameMenuItems(menu, pile);
-    this.addPileOrderingMenuItems(menu, pile);
-    menu.addSeparator();
-    menu.addItem((item) => {
-      item
-        .setTitle("Lay out pile on active Canvas")
-        .setIcon("layout-dashboard")
-        .setDisabled(
-          pile.cards.length === 0 || !this.plugin.deskCanvas.hasActiveCanvas(),
-        )
-        .onClick(() => this.actions.runAfterEditing(
-          "desk-layout-active-canvas",
-          () => this.plugin.deskCanvas.layoutPileOnActiveCanvas(pile.id),
-        ));
-    });
-    menu.addItem((item) => {
-      item
-        .setTitle("Lay out pile on Canvas…")
-        .setIcon("layout-template")
-        .setDisabled(pile.cards.length === 0)
-        .onClick(() => this.actions.runAfterEditing(
-          "desk-layout-canvas",
-          () => this.plugin.deskCanvas.layoutPileOnCanvas(pile.id),
-        ));
-    });
-    menu.addItem((item) => {
-      item
-        .setTitle("Create Canvas from pile…")
-        .setIcon("file-plus-2")
-        .setDisabled(pile.cards.length === 0)
-        .onClick(() => this.actions.runAfterEditing(
-          "desk-create-canvas",
-          () => this.plugin.deskCanvas.createCanvasFromPile(pile.id),
-        ));
-    });
-    menu.addSeparator();
-    menu.addItem((item) => {
-      item
-        .setTitle("Return filed cards in this pile")
-        .setIcon("eraser")
-        .setDisabled(!pileHasFiledCards(pile))
-        .onClick(() => this.actions.runAfterEditing(
-          "desk-return-pile",
-          () => this.plugin.deskService.clearPile(pile.id),
-        ));
-    });
+    addPileMenuItems(menu, pile, this.pileMenu);
     menu.showAtMouseEvent(event);
-  }
-
-  private addPileNameMenuItems(menu: Menu, pile: DeskPile): void {
-    const { deskService } = this.plugin;
-    if (pile.id !== deskService.snapshot.unfiledPileId) {
-      menu.addItem((item) => {
-        item
-          .setTitle(pile.name === undefined ? "Name pile…" : "Rename pile…")
-          .setIcon("pencil")
-          .onClick(() => this.actions.runAfterEditing("desk-name-pile", async () => {
-            const name = await promptForText(
-              this.app,
-              pile.name === undefined ? "Name pile" : "Rename pile",
-              "Pile name",
-              pile.name ?? "",
-            );
-            if (name !== null) {
-              await deskService.namePile(pile.id, name);
-            }
-          }));
-      });
-    }
-    if (pile.name !== undefined) {
-      const removesPile = pile.cards.length === 0 && pile.missing === undefined;
-      menu.addItem((item) => {
-        item
-          .setTitle(removesPile ? "Remove pile" : "Remove name")
-          .setIcon(removesPile ? "trash-2" : "tag")
-          .onClick(() => this.actions.runAfterEditing(
-            "desk-remove-pile-name",
-            () => deskService.namePile(pile.id, null),
-          ));
-      });
-    }
-    if (pile.missing !== undefined) {
-      menu.addItem((item) => {
-        item
-          .setTitle("Remove missing cards")
-          .setIcon("file-x")
-          .onClick(() => this.actions.runAfterEditing(
-            "desk-remove-missing",
-            () => deskService.removeMissingCards(pile.id),
-          ));
-      });
-    }
-    menu.addSeparator();
   }
 
   private showCardMenu(event: MouseEvent, pile: DeskPile, card: DeskCard): void {
@@ -1179,44 +1098,8 @@ export class DeskRenderer {
         });
     });
     menu.addSeparator();
-    this.addPileOrderingMenuItems(menu, pile);
+    addPileOrderingMenuItems(menu, pile, this.pileMenu);
     menu.showAtMouseEvent(event);
-  }
-
-  private addPileOrderingMenuItems(menu: Menu, pile: DeskPile): void {
-    const state = this.plugin.deskService.snapshot;
-    const pileIndex = state.piles.findIndex((candidate) =>
-      candidate.id === pile.id
-    );
-    const lastPileIndex = state.piles.length - 1;
-    menu.addItem((item) => {
-      item
-        .setTitle("Bring pile to front")
-        .setIcon("bring-to-front")
-        .setDisabled(pileIndex < 0 || pileIndex === lastPileIndex)
-        .onClick(() => this.actions.runAfterEditing(
-          "desk-bring-pile-to-front",
-          () => this.plugin.deskService.replace(movePileToOrdinalBoundary(
-            this.plugin.deskService.snapshot,
-            pile.id,
-            "front",
-          )),
-        ));
-    });
-    menu.addItem((item) => {
-      item
-        .setTitle("Send pile to back")
-        .setIcon("send-to-back")
-        .setDisabled(pileIndex <= 0)
-        .onClick(() => this.actions.runAfterEditing(
-          "desk-send-pile-to-back",
-          () => this.plugin.deskService.replace(movePileToOrdinalBoundary(
-            this.plugin.deskService.snapshot,
-            pile.id,
-            "back",
-          )),
-        ));
-    });
   }
 
   private addCardFileMenuItems(

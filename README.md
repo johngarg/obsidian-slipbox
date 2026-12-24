@@ -35,6 +35,12 @@ The Deck is the canonical sequence, while the Desk is a working area beside it. 
 
 Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it, or right-click empty space to add a named pile. The pile of unfiled cards is labelled “Unfiled”; change this with **Unfiled pile label** in the settings. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
 
+To see every pile at once, use the Piles button at the top of the Slipbox Desk tab or the command **Open piles sidebar**. Click a row to go to that pile. Drop a card on a row to add it to the end of that pile; a card already in another pile moves. Right-click a row for the pile's menu, and use **+** to add a named pile.
+
+Drag rows to reorder piles, or use **Move up** and **Move down**. This one order sets the list, the pile numbers, the direction of `{` and `}`, and which pile is drawn on top: the last pile is in front. Unfiled is always listed first but keeps its own place in that order, so its number can differ from its row. Hover over a row to see the number.
+
+You can't drag cards to the sidebar from a Slipbox Desk tab in a separate window.
+
 If a card's note is unavailable, for example because it has not synced yet, its pile shows that a note was not found and keeps its place until the note returns. Right-click the pile and choose **Remove missing cards** to forget it.
 
 Piles are stored in the plugin's `data.json`, so they sync between devices if your sync service includes plugin settings. A pending local pile edit takes precedence over an incoming Desk. Otherwise the latest saved Desk wins. Slipbox does not combine arrangements from two devices. Use the same Slipbox Desk version on every device, because versions without saved piles remove them when they save.

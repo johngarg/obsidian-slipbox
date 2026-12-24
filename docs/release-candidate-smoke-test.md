@@ -73,6 +73,16 @@ test. Record unexpected warnings or errors under Findings.
   Desk. Confirm that both ask first and that cancelling changes nothing.
 - [ ] Upgrade a vault from the previous release. Settings and bookmarks survive.
 - [ ] View and edit a Desk card; confirm the body saves after leaving the editor.
+- [ ] Open the Piles sidebar with its button and its command. Unfiled is first, and
+  names, counts, empty piles and missing notes match the Desk.
+- [ ] Click a pile that is far off-screen, then one that is in view. The Desk moves
+  only for the first, and the pile's top card has focus. Repeat with the Desk
+  behind a note and with no Slipbox Desk tab open.
+- [ ] Reorder piles by dragging rows and with **Move up** and **Move down**. Escape
+  cancels a drag. Restart and confirm the order and the sidebar's place.
+- [ ] Drop a Deck card, a Deck card already in another pile, and a card from an open
+  pile onto rows. Each joins the end of that pile, and a label follows the pointer
+  outside the Desk. Repeat with the sidebar on the left.
 - [ ] Create a Canvas from a pile and confirm its cards appear as file nodes.
 - [ ] Delete a test card and confirm Obsidian uses its configured deletion policy.
 

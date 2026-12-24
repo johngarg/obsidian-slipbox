@@ -20,9 +20,15 @@ initial public beta.
   is open, instead of being overwritten by the next save. The last change to the
   piles wins. Update Slipbox Desk on every device: earlier versions remove saved
   piles when they save.
+- A Piles sidebar lists every pile on the Desk. Click a pile to go to it, drag
+  rows to reorder piles, and drop cards on a row to add them to that pile. Open
+  it with the button at the top of the Slipbox Desk tab or the command
+  **Open piles sidebar**.
 
 ### Changed
 
+- The **Open** command shows the most recently used Slipbox Desk tab when several
+  are open.
 - Browsing a closed pile keeps the original card order. Stepping back from
   the end of a large pile is faster.
 - Filing a card keeps it in a named pile. It still leaves any other pile.

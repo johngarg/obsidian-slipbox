@@ -33,7 +33,7 @@ The strictest paper-like experience might be too extreme for some users. For thi
 
 The Deck is the canonical sequence, while the Desk is a working area beside it. Cards on the Desk keep their filed address and remain in the Deck. Slipbox Desk integrates with Obsidian Canvas, and piles can be moved easily to an existing or new canvas.
 
-Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it, or right-click empty space to add a named pile. The pile of unfiled cards is labelled “Unfiled”; change this with **Unfiled pile label** in the settings. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
+Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it or to add a **New card in this pile**, or right-click empty space to add a named pile. The pile of unfiled cards is labelled “Unfiled”; change this with **Unfiled pile label** in the settings. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
 
 To see every pile at once, use the Piles button at the top of the Slipbox Desk tab or the command **Open piles sidebar**. Click a row to go to that pile. Drop a card on a row to add it to the end of that pile; a card already in another pile moves. Right-click a row for the pile's menu, and use **+** to add a named pile.
 

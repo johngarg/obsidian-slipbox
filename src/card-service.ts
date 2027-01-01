@@ -60,6 +60,8 @@ export interface CardServiceEnvironment {
   openFile(file: TFile): Promise<void>;
   openDesk(): Promise<void>;
   focusDeskCard(path: string): void;
+  /** Bring the Desk forward, show the card and focus it. */
+  showDeskCard(path: string): Promise<void>;
   notify(message: string): void;
   copyText(value: string): Promise<void>;
 }
@@ -164,6 +166,16 @@ export class CardService {
     await this.createOnDeskAt(creationMode);
   }
 
+  /** Create an unfiled card at the end of a pile and show it there. */
+  async createInPile(pileId: string): Promise<void> {
+    await this.runCreation(async (file) => {
+      await this.refreshWithNewCard(file, () => {
+        this.environment.desk.placeUnfiledInPile(file.path, pileId);
+      });
+      await this.environment.showDeskCard(file.path);
+    }, "quick");
+  }
+
   async createAtDeskPosition(
     position: DeskPilePosition,
     creationMode: NewCardCreationMode = "quick",
@@ -220,23 +232,26 @@ export class CardService {
     position?: DeskPilePosition,
   ): Promise<void> {
     await this.runCreation(async (file) => {
-      const property = this.environment.settings().addressProperty;
-      await this.environment.cacheWaiter.waitFor(file, property, "");
-      await this.environment.indexRuntime.refresh({
-        reason: "index",
-        ...(position === undefined
-          ? {}
-          : {
-              afterReconcile: () => {
-                this.environment.desk.placeUnfiledAtPosition(
-                  file.path,
-                  position,
-                );
-              },
-            }),
-      });
+      await this.refreshWithNewCard(file, position === undefined
+        ? undefined
+        : () => {
+          this.environment.desk.placeUnfiledAtPosition(file.path, position);
+        });
       this.environment.focusDeskCard(file.path);
     }, creationMode);
+  }
+
+  /** Index a new note, placing its card before the Desk is drawn again. */
+  private async refreshWithNewCard(
+    file: TFile,
+    place?: () => void,
+  ): Promise<void> {
+    const property = this.environment.settings().addressProperty;
+    await this.environment.cacheWaiter.waitFor(file, property, "");
+    await this.environment.indexRuntime.refresh({
+      reason: "index",
+      ...(place === undefined ? {} : { afterReconcile: place }),
+    });
   }
 
   private async runCreation(

@@ -85,6 +85,9 @@ test. Record unexpected warnings or errors under Findings.
 - [ ] Drop a Deck card, a Deck card already in another pile, and a card from an open
   pile onto rows. Each joins the end of that pile, and a label follows the pointer
   outside the Desk. Repeat with the sidebar on the left.
+- [ ] Choose **New card in this pile** from a closed pile, a card in an open pile, an
+  empty named pile, Unfiled and a sidebar row. Each card joins that pile, is in
+  view and has focus.
 - [ ] Create a Canvas from a pile and confirm its cards appear as file nodes.
 - [ ] Delete a test card and confirm Obsidian uses its configured deletion policy.
 

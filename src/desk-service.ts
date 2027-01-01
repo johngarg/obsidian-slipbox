@@ -13,6 +13,7 @@ import {
   fileDeskCard,
   namePile,
   placeUnfiledCardAtPosition,
+  placeUnfiledCardInPile,
   reconcileDesk,
   removeDeskPath,
   removeMissingCards,
@@ -184,6 +185,11 @@ export class DeskService {
       this.createPileId(),
       position,
     ));
+  }
+
+  /** If the pile has gone in the meantime, the card stays with the unfiled cards. */
+  placeUnfiledInPile(path: string, pileId: string): void {
+    this.commit(placeUnfiledCardInPile(this.current, path, pileId));
   }
 
   reconcile(snapshot: VaultCardIndex): void {

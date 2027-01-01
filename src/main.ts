@@ -157,6 +157,10 @@ export default class SlipboxPlugin extends Plugin {
       openFile: (file) => this.app.workspace.getLeaf(false).openFile(file),
       openDesk: async () => { await this.openDeck(); },
       focusDeskCard: (path) => this.focusDeskCardInViews(path),
+      showDeskCard: async (path) => {
+        const position = this.deskService.positionOf(path);
+        if (position !== null) await this.goToPile(position.pileId, path);
+      },
       notify: (message) => { new Notice(message); },
       copyText: (value) => navigator.clipboard.writeText(value),
     });
@@ -327,10 +331,10 @@ export default class SlipboxPlugin extends Plugin {
     }
   }
 
-  async goToPile(pileId: string): Promise<void> {
+  async goToPile(pileId: string, path?: string): Promise<void> {
     const view = await this.openDeck();
     this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
-    await view.goToPile(pileId);
+    await view.goToPile(pileId, path);
   }
 
   /** Add an empty pile, and show it if a Desk is already on screen. */

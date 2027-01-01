@@ -535,6 +535,33 @@ export function placeUnfiledCardAtPosition(
   return setPilePosition(withPile, newPileId, position);
 }
 
+/**
+ * Put a new unfiled card at the end of a pile. A closed pile shows it on top
+ * without changing the order of its cards.
+ */
+export function placeUnfiledCardInPile(
+  state: DeskState,
+  cardRef: string,
+  pileId: string,
+): DeskState {
+  const target = state.piles.find((pile) => pile.id === pileId);
+  if (
+    cardRef === "" ||
+    target === undefined ||
+    target.cards.some((card) => card.cardRef === cardRef)
+  ) {
+    return state;
+  }
+  const next = addUniqueCardToPile(removeCard(state, cardRef), pileId, {
+    cardRef,
+    kind: "unfiled",
+  });
+  const placed = next.piles.find((pile) => pile.id === pileId);
+  return placed === undefined || next.expandedPileIds.includes(pileId)
+    ? next
+    : replacePile(next, { ...placed, top: cardRef });
+}
+
 export function clearFiledCardsFromPile(
   state: DeskState,
   pileId: string,

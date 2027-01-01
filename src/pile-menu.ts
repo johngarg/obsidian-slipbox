@@ -1,5 +1,6 @@
 import type { App, Menu } from "obsidian";
 
+import type { CardService } from "./card-service.js";
 import type { DeskCanvasService } from "./desk-canvas-service.js";
 import type { DeskService } from "./desk-service.js";
 import {
@@ -13,6 +14,7 @@ export interface PileMenuEnvironment {
   readonly app: App;
   readonly desk: DeskService;
   readonly canvas: DeskCanvasService;
+  readonly cards: Pick<CardService, "createInPile">;
   /** Finish an open card edit before changing the Desk beneath it. */
   runAfterEditing(
     reason: string,
@@ -26,6 +28,7 @@ export function addPileMenuItems(
   pile: DeskPile,
   environment: PileMenuEnvironment,
 ): void {
+  addNewCardMenuItem(menu, pile, environment);
   addPileNameMenuItems(menu, pile, environment);
   addPileOrderingMenuItems(menu, pile, environment);
   menu.addSeparator();
@@ -70,6 +73,22 @@ export function addPileMenuItems(
       .onClick(() => environment.runAfterEditing(
         "desk-return-pile",
         () => environment.desk.clearPile(pile.id),
+      ));
+  });
+}
+
+export function addNewCardMenuItem(
+  menu: Menu,
+  pile: DeskPile,
+  environment: PileMenuEnvironment,
+): void {
+  menu.addItem((item) => {
+    item
+      .setTitle("New card in this pile")
+      .setIcon("file-plus-2")
+      .onClick(() => environment.runAfterEditing(
+        "desk-new-card",
+        () => environment.cards.createInPile(pile.id),
       ));
   });
 }

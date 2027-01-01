@@ -48,7 +48,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
       filedByPath: path => filed.find(c => c.path === path), filedIndexForPath: path => filed.findIndex(c => c.path === path), readBody: async () => 'Card body', incomingBranchesForPath:()=>[], branchLinksForPath:()=>[] },
     indexRuntime: { configure() {} }, persistState: async () => {}, updateProblemStatusBarItem() {},
     cards: { color: () => null, displayTitle: file => file.basename, title: file => file.basename, filedLabel: path => path.replace('.md', ''),
-      async createAtDeskPosition(position) { created.push(plain(position)); } },
+      async createAtDeskPosition(position) { created.push(plain(position)); }, async createInPile(id) { created.push(id); } },
     bookmarks: { at: () => undefined }, deskCanvas: { hasActiveCanvas: () => false },
     app: { workspace: { getLeavesOfType: () => views.map(view => ({ view })) }, metadataCache: { getFileCache: () => ({ links: [] }) } },
   });
@@ -693,4 +693,27 @@ test('the Piles button shows a tooltip only when tooltips are on', async t => {
   s.p.settings = { ...s.p.settings, showTooltips: true };
   s.view.labelPilesButton();
   assert.equal(button.getAttribute('aria-label'), 'Open piles sidebar');
+});
+
+test('a new card can be added from a closed pile and from a card in an open one', async t => {
+  const s = await subject(t), add = menu => menu.item('New card in this pile').click();
+  await add(openMenu(s, s.pile('p1')));
+  await s.p.deskService.setPileExpanded('p0', true);
+  await add(openMenu(s, s.pile('p0').querySelector('[data-card-ref="A.md"]')));
+  assert.deepEqual(s.created, ['p1', 'p0']);
+});
+
+test('going to one card of an open pile pans to that card', async t => {
+  const s = await subject(t, { expanded: true, positions: [{ x: 0, y: 0 }, { x: 400, y: 300 }] });
+  Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {} });
+  const desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const last = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+  last.getBoundingClientRect = () => new s.window.DOMRect(4000, 300, 376, 258);
+  const before = s.view.spaceOffsetX;
+  await s.view.goToPile('p0', 'C.md');
+  // The 1200 px wide Desk centres the card.
+  assert.equal(s.view.spaceOffsetX - before, 600 - (4000 + 188));
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'C.md', pileId: 'p0' });
 });

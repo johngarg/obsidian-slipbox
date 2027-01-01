@@ -12,6 +12,9 @@ initial public beta.
   restarts.
 - Name a pile from its context menu, or right-click empty space to add a named
   pile. Named piles stay on the Desk when they are empty.
+- **New card in this pile**, in the context menu of a pile on the Desk or in the
+  sidebar and of a card in an open pile, adds an unfiled card to the end of that
+  pile.
 - The pile of unfiled cards shows a label, “Unfiled” by default. Change it with
   the **Unfiled pile label** setting.
 - If a note disappears during sync, its card keeps its place even if you edit

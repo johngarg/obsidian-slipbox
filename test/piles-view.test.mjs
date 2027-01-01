@@ -52,7 +52,7 @@ async function subject(t, piles = [
   Object.assign(p, { app, settings: { ...DEFAULT_SETTINGS, showTooltips: true }, startupDeckMode: indexed ? 'bottom' : null, recentDeckLeaf: null,
     updateProblemStatusBarItem() {}, indexRuntime: { ensureCurrent: async () => {} }, deskCanvas: { hasActiveCanvas: () => false },
     index: { fileAtPath: file, filedByPath: path => path.startsWith('U') ? undefined : { address: path.replace('.md', '') } },
-    cards: { title: ({ path }) => `Title ${path}` } });
+    cards: { title: ({ path }) => `Title ${path}`, createInPile: async id => { calls.push(['new card', id]); } } });
   p.deskService = new DeskService({ indexRuntime: p.indexRuntime, refreshViews: reason => p.refreshDeckViews(reason), changed() { changes++; }, notify() {} });
   p.deskService.current = { piles, expandedPileIds: [], unfiledPileId: piles.some(({ id }) => id === 'u') ? 'u' : null };
   const view = new PilesView({ name: 'piles' }, p);
@@ -150,7 +150,7 @@ test('rows share the pile menu and can move up and down', async t => {
   const s = await subject(t);
   assert.ok(!s.menu('u').titles.includes('Move up'));
   const menu = s.menu('d');
-  assert.deepEqual(menu.titles.slice(0, 4), ['Move up', 'Move down', 'Rename pile…', 'Remove name']);
+  assert.deepEqual(menu.titles.slice(0, 5), ['Move up', 'Move down', 'New card in this pile', 'Rename pile…', 'Remove name']);
   assert.ok(menu.titles.includes('Return filed cards in this pile'));
   menu.item('Move up').click();
   await tick();
@@ -238,4 +238,14 @@ test('only the Show tooltips setting gives the sidebar tooltips, and labels rema
   assert.equal(spoken(s.view.contentEl.querySelector('.slipbox-piles-add')), 'New pile');
   assert.equal(spoken(s.view.listEl), 'Piles');
   assert.equal(spoken(s.row('a')), 'Pile 1. Pile 1, 2 cards. A · B');
+});
+
+test('every row can add a card to its pile, after finishing an open edit', async t => {
+  const s = await subject(t);
+  s.deck('one');
+  for (const id of ['u', 'a', 'd', 'e']) {
+    s.menu(id).item('New card in this pile').click();
+    await tick();
+    assert.deepEqual(s.calls.splice(0), [['edit', 'desk-new-card'], ['new card', id]]);
+  }
 });

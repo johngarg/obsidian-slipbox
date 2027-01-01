@@ -58,6 +58,7 @@ import type { FilingSessionSnapshot } from "./filing-session.js";
 import { promptForConfirmation, promptForText } from "./modals.js";
 import { PileRowDropCue } from "./pile-row-drop.js";
 import {
+  addNewCardMenuItem,
   addPileMenuItems,
   addPileOrderingMenuItems,
   type PileMenuEnvironment,
@@ -143,6 +144,7 @@ export class DeskRenderer {
       app: this.app,
       desk: this.plugin.deskService,
       canvas: this.plugin.deskCanvas,
+      cards: this.plugin.cards,
       runAfterEditing: (reason, action) => this.actions.runAfterEditing(reason, action),
     };
     this.links = new CardLinkPresenter({
@@ -430,15 +432,22 @@ export class DeskRenderer {
     return this.unpositionedPiles.size === 0;
   }
 
-  /** Where to pan to see a pile, or null while the pile cannot be measured. */
-  panToPile(pileId: string): DeskPilePosition | null {
+  /**
+   * Where to pan to see a pile, or null while the pile cannot be measured. With
+   * a path, an open pile is panned to that card, which can be far from its start.
+   */
+  panToPile(pileId: string, path?: string): DeskPilePosition | null {
     const stage = this.workspaceEl;
     const element = Array.from(this.pilesAnchorEl?.children ?? []).find(
       (child) => child.getAttribute("data-pile-id") === pileId,
     );
     if (stage === null || element === undefined || this.unpositionedPiles.has(pileId) ||
       stage.clientWidth <= 0 || stage.clientHeight <= 0) return null;
-    return panToRevealPile(element.getBoundingClientRect(), stage.getBoundingClientRect());
+    const card = path !== undefined && element.instanceOf(HTMLElement) &&
+        this.plugin.deskService.isPileExpanded(pileId)
+      ? findDeskCard(element, path)
+      : null;
+    return panToRevealPile((card ?? element).getBoundingClientRect(), stage.getBoundingClientRect());
   }
 
   private applyPilePosition(element: HTMLElement, position: DeskPilePosition): void {
@@ -1114,6 +1123,7 @@ export class DeskRenderer {
         });
     });
     menu.addSeparator();
+    addNewCardMenuItem(menu, pile, this.pileMenu);
     addPileOrderingMenuItems(menu, pile, this.pileMenu);
     menu.showAtMouseEvent(event);
   }

@@ -259,6 +259,7 @@ export class DeckView extends ItemView {
   private viewportCenteringFrame: number | null = null;
   /** A pile to show once the Desk has been laid out. */
   private pendingPileId: string | null = null;
+  private pendingPileCard?: string | undefined;
   private pilesButtonEl?: HTMLElement;
   private renderRefreshPending = false;
   private renderRefreshFrame: number | null = null;
@@ -805,12 +806,16 @@ export class DeckView extends ItemView {
     return this.inlineEditor.runAfter(reason, action);
   }
 
-  /** Bring a pile into view and focus its top card, leaving it open or closed. */
-  async goToPile(pileId: string): Promise<void> {
+  /**
+   * Bring a pile into view and focus its top card, leaving it open or closed.
+   * With a path, focus that card of the pile, and bring it into view if open.
+   */
+  async goToPile(pileId: string, path?: string): Promise<void> {
     await this.inlineEditor.runAfter("go-to-pile", () => {
       this.contentEl.focus({ preventScroll: true });
-      this.focusPileNavigationTarget({ surface: "desk", pileId });
+      this.focusPileNavigationTarget({ surface: "desk", pileId }, path);
       this.pendingPileId = pileId;
+      this.pendingPileCard = path;
       this.showPendingPile();
     });
   }
@@ -827,7 +832,7 @@ export class DeckView extends ItemView {
     // Stop other movement first, so the pile is measured where it will rest.
     this.cancelViewportCentering();
     this.cancelSpaceRecentering();
-    const pan = this.deskRenderer.panToPile(pileId);
+    const pan = this.deskRenderer.panToPile(pileId, this.pendingPileCard);
     if (pan === null) {
       return;
     }

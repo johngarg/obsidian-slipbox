@@ -28,6 +28,7 @@ function subject(overrides: Partial<SlipboxSettings> = {}) {
   const opened: string[] = [];
   const focused: string[] = [];
   const positioned: string[] = [];
+  const shown: string[] = [];
   let queued = 0;
   let refreshed = 0;
   let openedDesk = 0;
@@ -65,6 +66,7 @@ function subject(overrides: Partial<SlipboxSettings> = {}) {
   } as unknown as CardIndexRuntime;
   const desk = {
     placeUnfiledAtPosition: (path: string) => positioned.push(path),
+    placeUnfiledInPile: (path: string, pileId: string) => positioned.push(`${path} in ${pileId}`),
   } as unknown as DeskService;
   const cacheWaiter = {
     waitFor: async () => { waited += 1; return true; },
@@ -85,6 +87,7 @@ function subject(overrides: Partial<SlipboxSettings> = {}) {
     openFile: async (createdFile) => { opened.push(createdFile.path); },
     openDesk: async () => { openedDesk += 1; },
     focusDeskCard: (path) => focused.push(path),
+    showDeskCard: async (path) => { shown.push(path); },
     notify: (message) => notices.push(message),
     copyText: async () => undefined,
   });
@@ -96,6 +99,7 @@ function subject(overrides: Partial<SlipboxSettings> = {}) {
     opened,
     focused,
     positioned,
+    shown,
     queued: () => queued,
     refreshed: () => refreshed,
     openedDesk: () => openedDesk,
@@ -181,6 +185,16 @@ describe("CardService creation", () => {
     assert.equal(desk.waited(), 1);
     assert.equal(desk.refreshed(), 1);
     assert.deepEqual(desk.focused, ["20260828T120000.md"]);
+  });
+
+  test("creates a card in a pile, then shows it there", async () => {
+    const value = subject({ newCardFolder: "" });
+    await value.service.createInPile("draft");
+    assert.deepEqual(value.positioned, ["20260828T120000.md in draft"]);
+    assert.deepEqual(value.shown, ["20260828T120000.md"]);
+    assert.equal(value.waited(), 1);
+    assert.equal(value.refreshed(), 1);
+    assert.deepEqual(value.opened, []);
   });
 
   test("places a positioned Desk creation after reconciliation", async () => {

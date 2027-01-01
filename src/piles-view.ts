@@ -254,6 +254,7 @@ export class PilesView extends ItemView {
       app: this.app,
       desk: this.plugin.deskService,
       canvas: this.plugin.deskCanvas,
+      cards: this.plugin.cards,
       runAfterEditing: (reason, action) =>
         this.plugin.runAfterDeskEditing(reason, action),
     });

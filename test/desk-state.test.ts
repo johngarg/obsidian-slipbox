@@ -26,6 +26,7 @@ import {
   placeFiledCardAtPosition,
   placeFiledCardInPileOrdinal,
   placeUnfiledCardAtPosition,
+  placeUnfiledCardInPile,
   pileLabel,
   pileSequence,
   pileTopCard,
@@ -119,6 +120,29 @@ describe("working piles", () => {
       },
     ]);
     assert.equal(next.unfiledPileId, "home");
+  });
+
+  test("puts a new unfiled card at the end of a pile, on top while it is closed", () => {
+    let state: DeskState = { ...desk([filed("A.md"), filed("B.md")]), unfiledPileId: null };
+    state = reconcileDesk(state, [
+      { ...filed("A.md"), modifiedTime: 1 }, { ...filed("B.md"), modifiedTime: 1 }, unfiled("New.md", 2),
+    ], "home");
+    assert.equal(state.unfiledPileId, "home");
+    const closed = placeUnfiledCardInPile(state, "New.md", "pile-1");
+    // The Unfiled pile that the new note opened is gone again.
+    assert.deepEqual(closed.piles, [{
+      id: "pile-1", top: "New.md",
+      cards: [filed("A.md"), filed("B.md"), { cardRef: "New.md", kind: "unfiled" }],
+    }]);
+    assert.equal(closed.unfiledPileId, null);
+    const open = placeUnfiledCardInPile(setPileExpanded(state, "pile-1", true), "New.md", "pile-1");
+    assert.equal(open.piles[0]?.top, undefined);
+    assert.deepEqual(open.expandedPileIds, ["pile-1"]);
+    const empty = placeUnfiledCardInPile(createNamedPile(state, "draft", "Draft"), "New.md", "draft");
+    assert.equal(empty.piles.find((pile) => pile.id === "draft")?.cards[0]?.cardRef, "New.md");
+    // A card of Unfiled is already there, and a pile can go while the note is made.
+    assert.equal(placeUnfiledCardInPile(state, "New.md", "home"), state);
+    assert.equal(placeUnfiledCardInPile(state, "New.md", "gone"), state);
   });
 
   test("places a filed Deck card in its own positioned pile", () => {

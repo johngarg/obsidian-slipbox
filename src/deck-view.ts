@@ -195,6 +195,7 @@ export interface DeckViewHost extends DeskViewHost {
   showIssues(): Promise<void>;
 }
 
+const PILES_BUTTON_LABEL = "Open piles sidebar";
 const LAYOUT_MEASUREMENT_RETRIES = 2;
 const SPACE_RECENTER_DURATION_MS = 180;
 const VIEWPORT_CENTER_DURATION_MS = 180;
@@ -258,6 +259,7 @@ export class DeckView extends ItemView {
   private viewportCenteringFrame: number | null = null;
   /** A pile to show once the Desk has been laid out. */
   private pendingPileId: string | null = null;
+  private pilesButtonEl?: HTMLElement;
   private renderRefreshPending = false;
   private renderRefreshFrame: number | null = null;
   private renderRefreshRunning = false;
@@ -501,9 +503,10 @@ export class DeckView extends ItemView {
   override async onOpen(): Promise<void> {
     this.contentEl.addClass("slipbox-deck-view");
     this.contentEl.tabIndex = 0;
-    this.addAction("layers", "Open piles sidebar", () => {
+    this.pilesButtonEl = this.addAction("layers", PILES_BUTTON_LABEL, () => {
       void this.plugin.openPilesSidebar();
     });
+    this.labelPilesButton();
     this.register(this.shortcutController.connect());
     const ownerWindow = this.contentEl.ownerDocument.defaultView;
     this.registerDomEvent(this.contentEl, "keydown", (event) => {
@@ -1561,7 +1564,20 @@ export class DeckView extends ItemView {
       pile.cards.length > 0);
   }
 
+  /** Obsidian gives the button a tooltip, which has to follow the setting. */
+  private labelPilesButton(): void {
+    if (this.pilesButtonEl !== undefined) {
+      setCardTooltip(
+        this.pilesButtonEl,
+        PILES_BUTTON_LABEL,
+        this.plugin.settings.showTooltips,
+        { placement: "bottom" },
+      );
+    }
+  }
+
   async refresh(reason: DeckRefreshReason = "full"): Promise<void> {
+    if (reason !== "piles") this.labelPilesButton();
     if (reason === "piles") {
       const patched = this.deskRenderer.updatePiles(this.viewedCardSession.snapshot?.path ?? null, () => {
         if (this.filingSession.isActive || this.inlineEditor.isEditing || this.inlineEditor.isStarting) return false;

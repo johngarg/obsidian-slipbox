@@ -48,6 +48,7 @@ export interface PilesViewHost {
 export class PilesView extends ItemView {
   override navigation = false;
   private listEl: HTMLElement | null = null;
+  private addButtonEl: HTMLElement | null = null;
   private rows: readonly PileRow[] = [];
   /** What the list shows, so that unrelated refreshes leave it alone. */
   private rendered = "";
@@ -81,12 +82,15 @@ export class PilesView extends ItemView {
       attr: { type: "button" },
     });
     setIcon(add, "plus");
-    setCardTooltip(add, "New pile", true, { placement: "left" });
+    this.addButtonEl = add;
+    this.labelAddButton();
     add.addEventListener("click", () => void this.addPile());
     const list = this.contentEl.createDiv({
       cls: "slipbox-piles-list",
-      attr: { role: "group", "aria-label": "Piles" },
+      attr: { role: "group" },
     });
+    // Obsidian shows any aria-label as a tooltip, here over the whole list.
+    setCardTooltip(list, "Piles", false);
     list.addEventListener("keydown", (event) => this.moveRowFocus(event));
     this.listEl = list;
     this.rendered = "";
@@ -96,7 +100,19 @@ export class PilesView extends ItemView {
   override async onClose(): Promise<void> {
     this.cancelDrag?.();
     this.listEl = null;
+    this.addButtonEl = null;
     this.rows = [];
+  }
+
+  private labelAddButton(): void {
+    if (this.addButtonEl !== null) {
+      setCardTooltip(
+        this.addButtonEl,
+        "New pile",
+        this.plugin.settings.showTooltips,
+        { placement: "left" },
+      );
+    }
   }
 
   /** Match the list to the Desk, unless a row is being dragged. */
@@ -121,6 +137,7 @@ export class PilesView extends ItemView {
       const { scrollTop } = list;
       this.rows = rows;
       this.rendered = rendered;
+      this.labelAddButton();
       list.empty();
       if (rows.length === 0) {
         list.createDiv({

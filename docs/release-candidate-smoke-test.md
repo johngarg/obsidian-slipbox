@@ -74,7 +74,9 @@ test. Record unexpected warnings or errors under Findings.
 - [ ] Upgrade a vault from the previous release. Settings and bookmarks survive.
 - [ ] View and edit a Desk card; confirm the body saves after leaving the editor.
 - [ ] Open the Piles sidebar with its button and its command. Unfiled is first, and
-  names, counts, empty piles and missing notes match the Desk.
+  names, counts, empty piles and missing notes match the Desk. With **Show
+  tooltips** off, hovering anywhere in the list, over **+** or over the Piles button
+  shows no tooltip.
 - [ ] Click a pile that is far off-screen, then one that is in view. The Desk moves
   only for the first, and the pile's top card has focus. Repeat with the Desk
   behind a note and with no Slipbox Desk tab open.

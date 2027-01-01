@@ -683,3 +683,14 @@ test('the drag label goes away on cancel and when the view closes', async t => {
   }
   assert.deepEqual(refs(s), [['A.md'], ['B.md']]);
 });
+
+test('the Piles button shows a tooltip only when tooltips are on', async t => {
+  const s = await subject(t), button = s.window.document.body.createDiv().createEl('button', { attr: { 'aria-label': 'Open piles sidebar' } });
+  s.view.pilesButtonEl = button;
+  s.view.labelPilesButton();
+  assert.equal(button.getAttribute('aria-label'), null);
+  assert.equal(s.window.document.getElementById(button.getAttribute('aria-labelledby')).textContent, 'Open piles sidebar');
+  s.p.settings = { ...s.p.settings, showTooltips: true };
+  s.view.labelPilesButton();
+  assert.equal(button.getAttribute('aria-label'), 'Open piles sidebar');
+});

@@ -225,3 +225,17 @@ test('a Desk without piles explains how to make one', async t => {
   await s.view.onClose();
   s.view.refresh();
 });
+
+test('only the Show tooltips setting gives the sidebar tooltips, and labels remain', async t => {
+  const s = await subject(t);
+  // Obsidian shows a tooltip for every element with an aria-label or title.
+  const tooltips = () => [...s.view.contentEl.querySelectorAll('[aria-label], [title]')].map(el => el.getAttribute('aria-label') ?? el.title);
+  const spoken = el => s.doc.getElementById(el.getAttribute('aria-labelledby'))?.textContent;
+  assert.deepEqual(tooltips(), ['New pile', 'Pile 2, 1 card', 'Pile 1, 2 cards', 'Pile 3, 1 card', 'Pile 4, 0 cards']);
+  s.p.settings = { ...s.p.settings, showTooltips: false };
+  await s.p.refreshDeckViews();
+  assert.deepEqual(tooltips(), []);
+  assert.equal(spoken(s.view.contentEl.querySelector('.slipbox-piles-add')), 'New pile');
+  assert.equal(spoken(s.view.listEl), 'Piles');
+  assert.equal(spoken(s.row('a')), 'Pile 1. Pile 1, 2 cards. A · B');
+});

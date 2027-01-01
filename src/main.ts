@@ -61,6 +61,7 @@ import {
   SLIPBOX_DATA_SCHEMA_VERSION,
   normalizeCardSpread,
   normalizeSettings,
+  type SlipboxAction,
   type SlipboxActionDefinition,
   type SlipboxSettings,
 } from "./settings.js";
@@ -321,20 +322,40 @@ export default class SlipboxPlugin extends Plugin {
     return this.currentDeck?.focusedPileId ?? null;
   }
 
+  get focusedDeskCardPath(): string | null {
+    return this.currentDeck?.focusedDeskCardPath ?? null;
+  }
+
   get hasIndexedVault(): boolean {
     return this.startupDeckMode !== null;
   }
 
   pileFocusChanged(): void {
     for (const view of this.pilesViews()) {
-      view.updateFocusedPile();
+      view.updateFocus();
     }
   }
 
   async goToPile(pileId: string, path?: string): Promise<void> {
+    await (await this.activateDeck()).goToPile(pileId, path);
+  }
+
+  async goToCard(pileId: string, path: string): Promise<void> {
+    await (await this.activateDeck()).goToCard(pileId, path);
+  }
+
+  async runDeskCardAction(
+    action: SlipboxAction,
+    pileId: string,
+    path: string,
+  ): Promise<void> {
+    await (await this.activateDeck()).runDeskCardAction(action, pileId, path);
+  }
+
+  private async activateDeck(): Promise<DeckView> {
     const view = await this.openDeck();
     this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
-    await view.goToPile(pileId, path);
+    return view;
   }
 
   /** Add an empty pile, and show it if a Desk is already on screen. */

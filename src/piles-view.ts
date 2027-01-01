@@ -1,9 +1,11 @@
 import { ItemView, Menu, setIcon, type WorkspaceLeaf } from "obsidian";
 
+import type { BookmarkService } from "./bookmark-service.js";
 import type { CardIndex } from "./card-index.js";
 import type { CardService } from "./card-service.js";
 import { setCardTooltip } from "./card-tooltip.js";
 import type { DeskCanvasService } from "./desk-canvas-service.js";
+import { addDeskCardMenuItems, type DeskCardMenuEnvironment } from "./desk-card-menu.js";
 import type { DeskService } from "./desk-service.js";
 import { movePileBeside } from "./desk-state.js";
 import { promptForText } from "./modals.js";
@@ -11,15 +13,18 @@ import {
   adjacentPileRow,
   pileRowDropTarget,
   pileRows,
+  type PileCardRow,
   type PileRow,
   type PileRowNeighbour,
 } from "./pile-list.js";
 import { addPileMenuItems } from "./pile-menu.js";
 import { beginThresholdPointerDrag } from "./pointer-drag.js";
-import type { SlipboxSettings } from "./settings.js";
+import type { SlipboxAction, SlipboxSettings } from "./settings.js";
 
 export const PILES_VIEW_TYPE = "slipbox-piles";
 
+/** What the arrow keys move between: the piles and the cards listed below them. */
+const ENTRY_SELECTOR = ".slipbox-piles-row, .slipbox-piles-card";
 const ROW_DRAG_THRESHOLD_PX = 5;
 const ROW_CLICK_SUPPRESSION_MS = 400;
 const LIST_SCROLL_EDGE_PX = 28;
@@ -29,13 +34,24 @@ export interface PilesViewHost {
   readonly settings: SlipboxSettings;
   readonly index: CardIndex;
   readonly cards: CardService;
+  readonly bookmarks: BookmarkService;
   readonly deskService: DeskService;
   readonly deskCanvas: DeskCanvasService;
   /** False until the vault has been indexed, when no note can be found yet. */
   readonly hasIndexedVault: boolean;
   /** The focused pile of the Desk that was used last. */
   readonly focusedPileId: string | null;
+  /** The focused card of that pile. */
+  readonly focusedDeskCardPath: string | null;
   goToPile(pileId: string): Promise<void>;
+  /** Open a pile at one of its cards. */
+  goToCard(pileId: string, path: string): Promise<void>;
+  /** Show the Desk, then run an action that needs it. */
+  runDeskCardAction(
+    action: SlipboxAction,
+    pileId: string,
+    path: string,
+  ): Promise<void>;
   addNamedPile(name: string): Promise<void>;
   /** Finish an open card edit in the Desk that was used last. */
   runAfterDeskEditing(
@@ -50,6 +66,8 @@ export class PilesView extends ItemView {
   private listEl: HTMLElement | null = null;
   private addButtonEl: HTMLElement | null = null;
   private rows: readonly PileRow[] = [];
+  /** Piles whose cards are listed. This is separate from piles open on the Desk. */
+  private readonly listedPileIds = new Set<string>();
   /** What the list shows, so that unrelated refreshes leave it alone. */
   private rendered = "";
   private cancelDrag: (() => void) | null = null;
@@ -91,7 +109,7 @@ export class PilesView extends ItemView {
     });
     // Obsidian shows any aria-label as a tooltip, here over the whole list.
     setCardTooltip(list, "Piles", false);
-    list.addEventListener("keydown", (event) => this.moveRowFocus(event));
+    list.addEventListener("keydown", (event) => this.moveFocus(event));
     this.listEl = list;
     this.rendered = "";
     this.refresh();
@@ -128,12 +146,17 @@ export class PilesView extends ItemView {
       address: (path) => index.filedByPath(path)?.address,
       title: (path) => {
         const file = index.fileAtPath(path);
-        return file === undefined ? path : cards.title(file);
+        return file === undefined
+          ? path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/u, "")
+          : cards.title(file);
       },
-    });
+    }, this.listedPileIds);
     const rendered = JSON.stringify([rows, showTooltips]);
     if (rendered !== this.rendered) {
-      const focused = this.focusedRowId;
+      const focused = list.ownerDocument.activeElement as HTMLElement | null;
+      const focusedPileId = focused !== null && list.contains(focused)
+        ? focused.dataset.pileId
+        : undefined;
       const { scrollTop } = list;
       this.rows = rows;
       this.rendered = rendered;
@@ -145,24 +168,37 @@ export class PilesView extends ItemView {
           text: "No piles yet. Drag a Deck card onto the Desk, or add a named pile.",
         });
       }
-      for (const row of rows) this.renderRow(list, row, showTooltips);
+      for (const row of rows) this.renderPile(list, row, showTooltips);
       list.scrollTop = scrollTop;
-      if (focused !== null) {
-        this.rowElement(focused)?.focus({ preventScroll: true });
+      if (focusedPileId !== undefined) {
+        // A card that has left the list hands keyboard focus to its pile.
+        const same = Array.from(list.querySelectorAll<HTMLElement>("button"))
+          .find((button) => button.dataset.pileId === focusedPileId &&
+            button.dataset.cardPath === focused?.dataset.cardPath &&
+            button.classList[0] === focused?.classList[0]);
+        (same ?? this.rowElement(focusedPileId))?.focus({ preventScroll: true });
       }
     }
-    this.updateFocusedPile();
+    this.updateFocus();
   }
 
-  /** Mark the pile that holds the focused card. */
-  updateFocusedPile(): void {
-    const focused = this.plugin.focusedPileId;
-    for (const element of this.rowElements) {
-      const active = element.dataset.pileId === focused;
+  /** Mark the focused card of the Desk, and the pile that holds it. */
+  updateFocus(): void {
+    const { focusedPileId, focusedDeskCardPath } = this.plugin;
+    for (const element of this.entryElements) {
+      const { pileId, cardPath } = element.dataset;
+      const active = pileId === focusedPileId &&
+        (cardPath === undefined || cardPath === focusedDeskCardPath);
       element.toggleClass("is-active", active);
       if (active) element.setAttribute("aria-current", "true");
       else element.removeAttribute("aria-current");
     }
+  }
+
+  private get entryElements(): readonly HTMLElement[] {
+    return Array.from(
+      this.listEl?.querySelectorAll<HTMLElement>(ENTRY_SELECTOR) ?? [],
+    );
   }
 
   private get rowElements(): readonly HTMLElement[] {
@@ -175,9 +211,88 @@ export class PilesView extends ItemView {
     return this.rowElements.find((row) => row.dataset.pileId === pileId);
   }
 
-  private get focusedRowId(): string | null {
-    const active = this.listEl?.ownerDocument.activeElement ?? null;
-    return this.rowElements.find((row) => row === active)?.dataset.pileId ?? null;
+  private renderPile(
+    list: HTMLElement,
+    row: PileRow,
+    showTooltips: boolean,
+  ): void {
+    const item = list.createDiv({ cls: "slipbox-piles-item" });
+    item.toggleClass("is-listed", row.cards !== undefined);
+    if (row.count + row.missing > 0) {
+      this.renderToggle(item, row, showTooltips);
+    }
+    this.renderRow(item, row, showTooltips);
+    if (row.cards !== undefined && row.cards.length > 0) {
+      const cards = item.createDiv({ cls: "slipbox-piles-cards" });
+      for (const card of row.cards) {
+        this.renderCard(cards, row, card, showTooltips);
+      }
+    }
+  }
+
+  private renderToggle(
+    item: HTMLElement,
+    row: PileRow,
+    showTooltips: boolean,
+  ): void {
+    const listed = row.cards !== undefined;
+    const toggle = item.createEl("button", {
+      cls: "slipbox-piles-toggle",
+      attr: {
+        type: "button",
+        "data-pile-id": row.id,
+        "aria-expanded": String(listed),
+      },
+    });
+    setIcon(toggle, "chevron-right");
+    setCardTooltip(toggle, listed ? "Hide cards" : "Show cards", showTooltips, {
+      placement: "left",
+      accessibleLabel: `Cards in ${row.label}`,
+    });
+    toggle.addEventListener("click", () => this.listCards(row.id, !listed));
+  }
+
+  /** Show or hide a pile's cards in this list. The Desk stays as it is. */
+  private listCards(pileId: string, listed: boolean): void {
+    if (listed) this.listedPileIds.add(pileId);
+    else this.listedPileIds.delete(pileId);
+    this.refresh();
+  }
+
+  private renderCard(
+    list: HTMLElement,
+    row: PileRow,
+    card: PileCardRow,
+    showTooltips: boolean,
+  ): void {
+    const element = list.createEl("button", {
+      cls: "slipbox-piles-card",
+      attr: { type: "button", "data-pile-id": row.id, "data-card-path": card.path },
+    });
+    element.toggleClass("is-missing", card.missing);
+    if (card.address !== undefined) {
+      element.createSpan({ cls: "slipbox-piles-card-address", text: card.address });
+    }
+    element.createSpan({ cls: "slipbox-piles-card-title", text: card.title });
+    if (card.missing) {
+      element.setAttribute("aria-disabled", "true");
+    }
+    const label = card.missing
+      ? `${card.title}. Note not found`
+      : card.address === undefined ? card.title : `${card.address} · ${card.title}`;
+    // The text already names the card, unless its note is missing.
+    if (showTooltips || card.missing) {
+      setCardTooltip(element, label, showTooltips, { placement: "left", delay: 350 });
+    }
+    element.addEventListener("click", () => {
+      if (!card.missing) void this.plugin.goToCard(row.id, card.path);
+    });
+    element.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      // A missing card has no actions of its own, but its pile can forget it.
+      if (card.missing) this.showRowMenu(event, row);
+      else this.showCardMenu(event, card.path);
+    });
   }
 
   private renderRow(
@@ -250,15 +365,76 @@ export class PilesView extends ItemView {
       }
       menu.addSeparator();
     }
-    addPileMenuItems(menu, pile, {
+    addPileMenuItems(menu, pile, this.menuEnvironment);
+    menu.showAtMouseEvent(event);
+  }
+
+  private showCardMenu(event: MouseEvent, path: string): void {
+    const menu = Menu.forEvent(event);
+    addDeskCardMenuItems(menu, path, this.menuEnvironment);
+    menu.showAtMouseEvent(event);
+  }
+
+  private get menuEnvironment(): DeskCardMenuEnvironment {
+    const { deskService } = this.plugin;
+    return {
       app: this.app,
-      desk: this.plugin.deskService,
+      desk: deskService,
       canvas: this.plugin.deskCanvas,
       cards: this.plugin.cards,
+      index: this.plugin.index,
+      bookmarks: this.plugin.bookmarks,
       runAfterEditing: (reason, action) =>
         this.plugin.runAfterDeskEditing(reason, action),
-    });
-    menu.showAtMouseEvent(event);
+      runCardAction: (action, path, pileId) =>
+        void this.runCardAction(action, path, pileId),
+      moveCard: (move) => void this.plugin.runAfterDeskEditing(
+        "piles-move-card",
+        () => deskService.replace(move(deskService.snapshot)),
+      ),
+    };
+  }
+
+  /** Actions that do not show the card leave the Desk where it is. */
+  private async runCardAction(
+    action: SlipboxAction,
+    path: string,
+    pileId: string,
+  ): Promise<void> {
+    const { cards, deskService, index } = this.plugin;
+    const file = index.fileAtPath(path);
+    if (file === undefined) {
+      return;
+    }
+    const run = (change: () => void | Promise<void>): Promise<boolean> =>
+      this.plugin.runAfterDeskEditing(`piles-${action}`, change);
+    switch (action) {
+      case "open-note":
+        await run(() => cards.open(file));
+        break;
+      case "copy-link": {
+        const filed = index.filedByFile(file);
+        if (filed !== undefined) await cards.copyLink(filed);
+        break;
+      }
+      case "toggle-desk":
+        await run(async () => {
+          if (deskService.contains(path)) await deskService.toggleFile(file);
+        });
+        break;
+      case "move-desk-card-left":
+      case "move-desk-card-right":
+        await run(() => deskService.moveCardBy(
+          path,
+          action === "move-desk-card-left" ? -1 : 1,
+        ));
+        break;
+      case "delete-card":
+        await run(async () => { await cards.delete(file); });
+        break;
+      default:
+        await this.plugin.runDeskCardAction(action, pileId, path);
+    }
   }
 
   private moveRow(pileId: string, neighbour: PileRowNeighbour | null): void {
@@ -343,7 +519,8 @@ export class PilesView extends ItemView {
     return pileRowDropTarget(y, this.rowElements.flatMap((element) => {
       const id = element.dataset.pileId;
       if (id === undefined || !movable.has(id)) return [];
-      const rect = element.getBoundingClientRect();
+      // Measure a pile with its listed cards, because it moves as a whole.
+      const rect = (element.parentElement ?? element).getBoundingClientRect();
       return [{ id, middle: rect.top + rect.height / 2 }];
     }));
   }
@@ -351,8 +528,8 @@ export class PilesView extends ItemView {
   private showInsertion(target: PileRowNeighbour | null): void {
     for (const element of this.rowElements) {
       const side = element.dataset.pileId === target?.id ? target?.side : undefined;
-      element.toggleClass("is-insert-before", side === "before");
-      element.toggleClass("is-insert-after", side === "after");
+      element.parentElement?.toggleClass("is-insert-before", side === "before");
+      element.parentElement?.toggleClass("is-insert-after", side === "after");
     }
   }
 
@@ -369,25 +546,40 @@ export class PilesView extends ItemView {
     }
   }
 
-  private moveRowFocus(event: KeyboardEvent): void {
-    const elements = this.rowElements;
-    const index = elements.findIndex((row) => row.dataset.pileId === this.focusedRowId);
-    if (index < 0 || event.metaKey || event.ctrlKey || event.altKey) {
+  /** Up and Down move through piles and listed cards; Right and Left list and hide cards. */
+  private moveFocus(event: KeyboardEvent): void {
+    const entries = this.entryElements;
+    const index = entries.findIndex((entry) =>
+      entry === this.listEl?.ownerDocument.activeElement);
+    const pileId = entries[index]?.dataset.pileId;
+    if (pileId === undefined || event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
-    const next = event.key === "ArrowDown"
-      ? elements[index + 1]
-      : event.key === "ArrowUp"
-        ? elements[index - 1]
-        : event.key === "Home"
-          ? elements[0]
-          : event.key === "End"
-            ? elements.at(-1)
-            : null;
-    if (next === null) {
-      return;
+    const onCard = entries[index]?.dataset.cardPath !== undefined;
+    const listed = this.listedPileIds.has(pileId);
+    switch (event.key) {
+      case "ArrowDown":
+        entries[index + 1]?.focus();
+        break;
+      case "ArrowUp":
+        entries[index - 1]?.focus();
+        break;
+      case "Home":
+        entries[0]?.focus();
+        break;
+      case "End":
+        entries.at(-1)?.focus();
+        break;
+      case "ArrowRight":
+        if (!onCard && !listed) this.listCards(pileId, true);
+        break;
+      case "ArrowLeft":
+        if (onCard) this.rowElement(pileId)?.focus();
+        else if (listed) this.listCards(pileId, false);
+        break;
+      default:
+        return;
     }
     event.preventDefault();
-    next?.focus();
   }
 }

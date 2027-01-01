@@ -11,6 +11,7 @@ import {
   clearFiledCardsFromPile,
   deskContains,
   fileDeskCard,
+  moveCardWithinPile,
   namePile,
   placeUnfiledCardAtPosition,
   placeUnfiledCardInPile,
@@ -136,6 +137,20 @@ export class DeskService {
 
   async setPileExpanded(pileId: string, expanded: boolean): Promise<void> {
     await this.replace(setPileExpanded(this.current, pileId, expanded));
+  }
+
+  /** Move a card one place within its pile. */
+  async moveCardBy(path: string, delta: -1 | 1): Promise<void> {
+    const position = this.positionOf(path);
+    const target = position === null ? -1 : position.cardIndex + delta;
+    if (position !== null && target >= 0 && target < position.pileSize) {
+      await this.replace(moveCardWithinPile(
+        this.current,
+        position.pileId,
+        position.cardIndex,
+        target,
+      ));
+    }
   }
 
   async clearPile(pileId: string): Promise<void> {

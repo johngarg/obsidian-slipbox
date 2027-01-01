@@ -24,7 +24,7 @@ async function subject(t, piles = [
     constructor() { this.items = []; menus.push(this); }
     static forEvent() { return new Menu(); }
     addSeparator() { return this; }
-    addItem(callback) { const item = { setTitle(title) { this.title = title; return this; }, setIcon() { return this; }, setDisabled(value) { this.disabled = value; return this; }, onClick(cb) { this.click = cb; return this; } }; callback(item); this.items.push(item); return this; }
+    addItem(callback) { const item = { setTitle(title) { this.title = title; return this; }, setIcon() { return this; }, setWarning() { return this; }, setDisabled(value) { this.disabled = value; return this; }, onClick(cb) { this.click = cb; return this; } }; callback(item); this.items.push(item); return this; }
     showAtMouseEvent() {}
   }
   class Modal { constructor() { this.contentEl = doc.createElement('div'); } open() { modals.push(this); } close() { this.onClose?.(); } }
@@ -42,17 +42,21 @@ async function subject(t, piles = [
     const view = Object.create(DeckView.prototype), leaf = { name, view };
     Object.assign(view, { leaf, contentEl: { isShown: () => view.shown }, shown: true, cardFocus: null, refresh: async () => {},
       inlineEditor: { async runAfter(reason, action) { calls.push(['edit', reason]); await action(); return true; } },
-      goToPile: async id => { calls.push(['go', name, id]); } });
+      goToPile: async id => { calls.push(['go', name, id]); },
+      goToCard: async (id, path) => { calls.push(['card', name, id, path]); return true; },
+      runDeskCardAction: async (action, id, path) => { calls.push(['show', name, action, id, path]); } });
     if (add) leaves.deck.push(leaf);
     return leaf;
   }
   const p = Object.create(Plugin.prototype);
   let changes = 0;
-  const file = path => ({ path });
+  const file = path => ({ path }), filed = path => path.startsWith('U') ? undefined : { path, address: path.replace('.md', '') };
   Object.assign(p, { app, settings: { ...DEFAULT_SETTINGS, showTooltips: true }, startupDeckMode: indexed ? 'bottom' : null, recentDeckLeaf: null,
     updateProblemStatusBarItem() {}, indexRuntime: { ensureCurrent: async () => {} }, deskCanvas: { hasActiveCanvas: () => false },
-    index: { fileAtPath: file, filedByPath: path => path.startsWith('U') ? undefined : { address: path.replace('.md', '') } },
-    cards: { title: ({ path }) => `Title ${path}`, createInPile: async id => { calls.push(['new card', id]); } } });
+    index: { fileAtPath: path => path.includes('gone') ? undefined : file(path), filedByPath: filed, filedByFile: ({ path }) => filed(path), isCurrentFiledCard: () => true },
+    bookmarks: { at: () => undefined },
+    cards: { title: ({ path }) => `Title ${path}`, createInPile: async id => { calls.push(['new card', id]); },
+      open: async ({ path }) => { calls.push(['open', path]); }, copyLink: async ({ path }) => { calls.push(['copy', path]); }, delete: async ({ path }) => { calls.push(['delete', path]); return true; } } });
   p.deskService = new DeskService({ indexRuntime: p.indexRuntime, refreshViews: reason => p.refreshDeckViews(reason), changed() { changes++; }, notify() {} });
   p.deskService.current = { piles, expandedPileIds: [], unfiledPileId: piles.some(({ id }) => id === 'u') ? 'u' : null };
   const view = new PilesView({ name: 'piles' }, p);
@@ -60,18 +64,26 @@ async function subject(t, piles = [
   await view.onOpen();
   t.after(() => window.happyDOM.abort());
   const rows = () => [...view.contentEl.querySelectorAll('.slipbox-piles-row')];
-  // Every row is 40 px high, in a pane 300 px wide.
+  // Every row is 40 px high and every listed card 20 px, in a pane 300 px wide.
   const measure = () => {
     view.contentEl.getBoundingClientRect = () => new window.DOMRect(0, 0, 300, 600);
     view.listEl.getBoundingClientRect = () => new window.DOMRect(0, 40, 300, 560);
-    rows().forEach((row, index) => { row.getBoundingClientRect = () => new window.DOMRect(0, 40 + index * 40, 300, 40); });
+    let y = 40;
+    for (const row of rows()) {
+      const top = y, height = 40 + 20 * row.parentElement.querySelectorAll('.slipbox-piles-card').length;
+      row.parentElement.getBoundingClientRect = () => new window.DOMRect(0, top, 300, height);
+      y += height;
+    }
   };
   measure();
   return { ...exports, p, view, window, doc, menus, modals, calls, deck, rows, measure,
     changes: () => changes, row: id => rows().find(row => row.dataset.pileId === id),
     listed: () => rows().map(row => row.dataset.pileId).join(''),
     order: () => p.deskService.snapshot.piles.map(({ id }) => id).join(''),
-    menu(id) { this.row(id).dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })); const { items } = menus.at(-1); return { titles: items.map(({ title }) => title), item: title => items.find(item => item.title === title) }; },
+    toggle: id => view.listEl.querySelector(`.slipbox-piles-toggle[data-pile-id="${id}"]`),
+    cards: id => [...view.listEl.querySelectorAll(`.slipbox-piles-card[data-pile-id="${id}"]`)],
+    card: path => view.listEl.querySelector(`.slipbox-piles-card[data-card-path="${path}"]`),
+    menu(target) { (typeof target === 'string' ? this.row(target) : target).dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })); const { items } = menus.at(-1); return { titles: items.map(({ title }) => title), item: title => items.find(item => item.title === title) }; },
     pointer(target, type, x, y) { target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 3, button: 0, clientX: x, clientY: y })); },
     key: (target, key) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })),
   };
@@ -187,8 +199,8 @@ test('dragging a row reorders the piles once, without going to one', async t => 
   const draft = s.row('e');
   s.pointer(draft, 'pointerdown', 50, 180);
   s.pointer(draft, 'pointermove', 50, 90);
-  assert.ok(s.row('a').classList.contains('is-insert-before'));
-  assert.ok(!s.row('u').classList.contains('is-insert-before'));
+  assert.ok(s.row('a').parentElement.classList.contains('is-insert-before'));
+  assert.ok(!s.row('u').parentElement.classList.contains('is-insert-before'));
   // A change arriving now must not replace the row under the pointer.
   await s.p.deskService.namePile('d', 'Chapter');
   assert.ok(s.row('e') === draft);
@@ -230,14 +242,16 @@ test('only the Show tooltips setting gives the sidebar tooltips, and labels rema
   const s = await subject(t);
   // Obsidian shows a tooltip for every element with an aria-label or title.
   const tooltips = () => [...s.view.contentEl.querySelectorAll('[aria-label], [title]')].map(el => el.getAttribute('aria-label') ?? el.title);
+  s.toggle('a').click();
   const spoken = el => s.doc.getElementById(el.getAttribute('aria-labelledby'))?.textContent;
-  assert.deepEqual(tooltips(), ['New pile', 'Pile 2, 1 card', 'Pile 1, 2 cards', 'Pile 3, 1 card', 'Pile 4, 0 cards']);
+  assert.deepEqual(tooltips(), ['New pile', 'Show cards', 'Pile 2, 1 card', 'Hide cards', 'Pile 1, 2 cards', 'A · Title A.md', 'B · Title B.md', 'Show cards', 'Pile 3, 1 card', 'Pile 4, 0 cards']);
   s.p.settings = { ...s.p.settings, showTooltips: false };
   await s.p.refreshDeckViews();
   assert.deepEqual(tooltips(), []);
   assert.equal(spoken(s.view.contentEl.querySelector('.slipbox-piles-add')), 'New pile');
   assert.equal(spoken(s.view.listEl), 'Piles');
   assert.equal(spoken(s.row('a')), 'Pile 1. Pile 1, 2 cards. A · B');
+  assert.equal(spoken(s.toggle('a')), 'Cards in Pile 1');
 });
 
 test('every row can add a card to its pile, after finishing an open edit', async t => {
@@ -248,4 +262,143 @@ test('every row can add a card to its pile, after finishing an open edit', async
     await tick();
     assert.deepEqual(s.calls.splice(0), [['edit', 'desk-new-card'], ['new card', id]]);
   }
+});
+
+test('the arrow lists the cards of a pile and hides them, without touching the Desk', async t => {
+  const s = await subject(t, [
+    pile('a', ['A.md', 'B.md']), pile('u', ['U.md']),
+    pile('d', ['C.md', 'D.md'], { name: 'Draft', missing: [{ card: { cardRef: 'notes/gone.md', kind: 'filed' }, after: 'C.md' }] }),
+    pile('e', [], { name: 'Ideas' }),
+  ]);
+  s.deck('one');
+  const before = s.p.deskService.snapshot, text = id => s.cards(id).map(card => [...card.children].map(({ textContent }) => textContent));
+  assert.equal(s.view.listEl.querySelector('.slipbox-piles-card'), null);
+  assert.equal(s.toggle('e'), null);
+  for (const id of ['d', 'u']) s.toggle(id).click();
+  assert.deepEqual(text('d'), [['C', 'Title C.md'], ['notes/gone', 'gone'], ['D', 'Title D.md']]);
+  assert.deepEqual(text('u'), [['Title U.md']]);
+  assert.equal(s.cards('a').length, 0);
+  assert.deepEqual(['u', 'a', 'd'].map(id => s.toggle(id).getAttribute('aria-expanded')), ['true', 'false', 'true']);
+  // The lists stay open when the Desk changes, and follow it.
+  await s.p.deskService.moveCardBy('D.md', -1);
+  assert.deepEqual(text('d').map(([address]) => address), ['D', 'C', 'notes/gone']);
+  assert.equal(s.changes(), 1);
+  s.toggle('d').click();
+  assert.equal(s.cards('d').length, 0);
+  assert.equal(s.cards('u').length, 1);
+  assert.deepEqual(s.calls, []);
+  assert.deepEqual(s.p.deskService.snapshot.expandedPileIds, before.expandedPileIds);
+});
+
+test('a listed card goes to that card on the Desk, and the focused card is marked', async t => {
+  const s = await subject(t), one = s.deck('one');
+  s.toggle('a').click();
+  s.card('B.md').click();
+  await tick(); await tick();
+  assert.deepEqual(s.calls.splice(0), [['reveal', 'one'], ['active', 'one'], ['card', 'one', 'a', 'B.md']]);
+  const marked = () => [...s.view.listEl.querySelectorAll('[aria-current="true"]')].map(el => el.dataset.cardPath ?? el.dataset.pileId);
+  one.view.cardFocus = { surface: 'desk', path: 'B.md', pileId: 'a' };
+  s.p.pileFocusChanged();
+  assert.deepEqual(marked(), ['a', 'B.md']);
+  one.view.cardFocus = { surface: 'desk', path: 'A.md', pileId: 'a' };
+  s.p.pileFocusChanged();
+  assert.deepEqual(marked(), ['a', 'A.md']);
+  one.view.cardFocus = { surface: 'deck', path: 'A.md' };
+  s.p.pileFocusChanged();
+  assert.deepEqual(marked(), []);
+  assert.equal(s.changes(), 0);
+});
+
+test('a missing card goes nowhere and offers its pile menu', async t => {
+  const s = await subject(t, [pile('d', ['C.md'], { name: 'Draft', missing: [{ card: { cardRef: 'gone.md', kind: 'filed' }, after: null }] })]);
+  s.deck('one');
+  s.toggle('d').click();
+  s.card('gone.md').click();
+  await tick();
+  assert.deepEqual(s.calls, []);
+  s.menu(s.card('gone.md')).item('Remove missing cards').click();
+  await tick();
+  assert.deepEqual(s.cards('d').map(card => card.dataset.cardPath), ['C.md']);
+});
+
+test('a card menu shows the Desk only for actions that need it', async t => {
+  const s = await subject(t);
+  s.deck('one');
+  s.toggle('a').click();
+  s.toggle('u').click();
+  const choose = async (path, title) => {
+    s.menu(s.card(path)).item(title).click();
+    await tick(); await tick(); await tick();
+    return s.calls.splice(0);
+  };
+  for (const [path, title, action, id] of [['B.md', 'View', 'toggle-viewed-card', 'a'], ['B.md', 'Edit card', 'edit-card', 'a'],
+    ['B.md', 'Show in Deck', 'show-card-in-deck', 'a'], ['U.md', 'File card', 'file-card', 'u']]) {
+    assert.deepEqual(await choose(path, title), [['reveal', 'one'], ['active', 'one'], ['show', 'one', action, id, path]], title);
+  }
+  // Copying changes nothing, so it need not finish an open edit.
+  assert.deepEqual(await choose('B.md', 'Copy card link'), [['copy', 'B.md']]);
+  assert.deepEqual(await choose('B.md', 'Open Markdown note'), [['edit', 'piles-open-note'], ['open', 'B.md']]);
+  assert.deepEqual(await choose('B.md', 'Delete Title B.md'), [['edit', 'piles-delete-card'], ['delete', 'B.md']]);
+  assert.equal(s.changes(), 0);
+  const cards = () => JSON.parse(JSON.stringify(s.p.deskService.snapshot.piles.map(({ cards }) => cards.map(({ cardRef }) => cardRef).join(' '))));
+  await choose('B.md', 'Move left within pile');
+  assert.deepEqual(cards(), ['B.md A.md', 'U.md', 'C.md', '']);
+  await choose('A.md', 'Split into new pile');
+  assert.deepEqual(cards(), ['B.md', 'A.md', 'U.md', 'C.md', '']);
+  await choose('B.md', 'Move to next pile');
+  assert.deepEqual(cards(), ['A.md B.md', 'U.md', 'C.md', '']);
+  assert.equal(s.changes(), 3);
+});
+
+test('a card can be copied, moved and returned with no Desk open', async t => {
+  const s = await subject(t);
+  s.p.indexRuntime.index = s.p.index;
+  s.p.indexRuntime.ensureCurrent = async action => { action?.(); };
+  s.toggle('a').click();
+  const choose = async (path, title) => { s.menu(s.card(path)).item(title).click(); await tick(); await tick(); };
+  await choose('A.md', 'Copy card link');
+  await choose('A.md', 'Move right within pile');
+  await choose('B.md', 'Return from Desk');
+  await s.p.refreshDeckViews();
+  assert.deepEqual(s.calls, [['copy', 'A.md']]);
+  assert.deepEqual(s.cards('a').map(card => card.dataset.cardPath), ['A.md']);
+});
+
+test('arrow keys move through piles and listed cards, and list or hide them', async t => {
+  const s = await subject(t), press = key => s.key(s.doc.activeElement, key), at = () => s.doc.activeElement.dataset.cardPath ?? s.doc.activeElement.dataset.pileId;
+  s.row('a').focus();
+  const walk = [];
+  for (const key of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowDown']) { press(key); walk.push(at()); }
+  assert.deepEqual(walk, ['a', 'A.md', 'B.md', 'd', 'B.md', 'a', 'a', 'd']);
+  assert.equal(s.cards('a').length, 0);
+  // A card that leaves the list hands keyboard focus to its pile; one that stays keeps it.
+  s.toggle('a').click();
+  s.card('B.md').focus();
+  await s.p.deskService.moveCardBy('B.md', -1);
+  assert.equal(at(), 'B.md');
+  const { snapshot } = s.p.deskService;
+  await s.p.deskService.replace({ ...snapshot, piles: snapshot.piles.map(pile => pile.id === 'a' ? { ...pile, cards: pile.cards.filter(({ cardRef }) => cardRef !== 'B.md') } : pile) });
+  assert.equal(at(), 'a');
+  assert.ok(s.doc.activeElement === s.row('a'));
+  // Clicking the arrow keeps focus on it.
+  s.toggle('a').focus();
+  s.toggle('a').click();
+  assert.ok(s.doc.activeElement === s.toggle('a'));
+});
+
+test('a dragged pile lands before or after a pile as a whole, with its listed cards', async t => {
+  const s = await subject(t);
+  // From the top: Unfiled 40, Pile 1 80–160 with two cards, Draft 160, Ideas 200.
+  s.toggle('a').click();
+  s.measure();
+  const drag = async y => {
+    s.pointer(s.row('e'), 'pointerdown', 50, 220);
+    s.pointer(s.row('e'), 'pointermove', 50, y);
+    const marked = [...s.view.listEl.querySelectorAll('.is-insert-before, .is-insert-after')].map(el => [el.querySelector('.slipbox-piles-row').dataset.pileId, el.classList.contains('is-insert-before')]);
+    s.pointer(s.row('e'), 'pointercancel', 50, y);
+    return marked;
+  };
+  assert.deepEqual(await drag(110), [['a', true]]);
+  assert.deepEqual(await drag(130), [['d', true]]);
+  assert.equal(s.changes(), 0);
 });

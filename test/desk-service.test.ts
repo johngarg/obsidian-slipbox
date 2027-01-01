@@ -72,6 +72,20 @@ describe("DeskService", () => {
     assert.equal(publications(), 2);
   });
 
+  test("moves a card one place within its pile, and not past either end", async () => {
+    const { service, changes } = subject();
+    await service.replace(createPile(EMPTY_DESK, "a", ["A.md", "B.md"].map((cardRef) =>
+      ({ cardRef, kind: "filed" as const }))));
+    const before = changes();
+    for (const [path, delta] of [["A.md", -1], ["B.md", 1], ["gone.md", 1]] as const) {
+      await service.moveCardBy(path, delta);
+    }
+    assert.equal(changes(), before);
+    await service.moveCardBy("B.md", -1);
+    assert.deepEqual(service.pathsInPile("a"), ["B.md", "A.md"]);
+    assert.equal(changes(), before + 1);
+  });
+
   test("rejects stale/deleted and invalid positions without publishing", async () => {
     const { service, publications } = subject();
     await service.replace(createPile(EMPTY_DESK, "a", [{cardRef:"A.md",kind:"filed"}]));

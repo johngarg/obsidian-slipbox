@@ -27,6 +27,8 @@ initial public beta.
   rows to reorder piles, and drop cards on a row to add them to that pile. Open
   it with the button at the top of the Slipbox Desk tab or the command
   **Open piles sidebar**.
+- The arrow beside a pile in the sidebar lists its cards. Click a card to open
+  its pile on the Desk and select it, or right-click it for the card's menu.
 
 ### Changed
 

@@ -2740,6 +2740,11 @@ button.slipbox-card-color-choice.is-no-color::after {
 
 /* Piles sidebar */
 .view-content.slipbox-piles-view {
+  /* Two lines of text. A row keeps this height while its cards are listed. */
+  --slipbox-pile-row-height: calc(
+    1.35 * (var(--font-ui-small) + var(--font-ui-smaller)) +
+    2 * var(--size-4-2) + 3px
+  );
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -2777,6 +2782,49 @@ button.slipbox-card-color-choice.is-no-color::after {
   font-size: var(--font-ui-small);
 }
 
+.slipbox-piles-item {
+  position: relative;
+  flex: none;
+}
+
+/* Lies in the row's left padding, so the row can still be clicked as a whole. */
+.slipbox-piles-view button.slipbox-piles-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: var(--slipbox-pile-row-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--text-faint);
+  background: transparent;
+  box-shadow: none;
+  cursor: var(--cursor);
+}
+
+.slipbox-piles-view button.slipbox-piles-toggle:hover {
+  color: var(--text-normal);
+}
+
+.slipbox-piles-view button.slipbox-piles-toggle:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.slipbox-piles-toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 120ms ease;
+}
+
+.slipbox-piles-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
 .slipbox-piles-view button.slipbox-piles-row {
   position: relative;
   display: flex;
@@ -2786,7 +2834,9 @@ button.slipbox-card-color-choice.is-no-color::after {
   gap: var(--size-4-3);
   width: 100%;
   height: auto;
+  min-height: var(--slipbox-pile-row-height);
   padding: var(--size-4-2);
+  padding-inline-start: 26px;
   border: 1px solid transparent;
   border-radius: var(--radius-m);
   color: var(--text-normal);
@@ -2825,8 +2875,8 @@ button.slipbox-card-color-choice.is-no-color::after {
   opacity: 0.5;
 }
 
-.slipbox-piles-row.is-insert-before::after,
-.slipbox-piles-row.is-insert-after::after {
+.slipbox-piles-item.is-insert-before::after,
+.slipbox-piles-item.is-insert-after::after {
   content: "";
   position: absolute;
   right: 4px;
@@ -2836,11 +2886,11 @@ button.slipbox-card-color-choice.is-no-color::after {
   background: var(--interactive-accent);
 }
 
-.slipbox-piles-row.is-insert-before::after {
+.slipbox-piles-item.is-insert-before::after {
   top: -3px;
 }
 
-.slipbox-piles-row.is-insert-after::after {
+.slipbox-piles-item.is-insert-after::after {
   bottom: -3px;
 }
 
@@ -2899,6 +2949,76 @@ button.slipbox-card-color-choice.is-no-color::after {
 .slipbox-piles-detail {
   font-size: var(--font-ui-smaller);
   line-height: 1.35;
+}
+
+.slipbox-piles-item.is-listed .slipbox-piles-detail {
+  display: none;
+}
+
+/* Addresses share one column, unless they are too long. */
+.slipbox-piles-cards {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  margin: 1px 0 var(--size-4-2) 13px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid
+    var(--nav-indentation-guide-color, var(--background-modifier-border));
+}
+
+.slipbox-piles-view button.slipbox-piles-card {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  justify-content: start;
+  column-gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  padding: 3px var(--size-4-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  line-height: 1.35;
+  text-align: start;
+  white-space: nowrap;
+  cursor: var(--cursor);
+  user-select: none;
+}
+
+.slipbox-piles-view button.slipbox-piles-card:hover {
+  background: var(--background-modifier-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-card:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.slipbox-piles-view button.slipbox-piles-card.is-active {
+  background: var(--background-modifier-active-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-card.is-missing {
+  color: var(--text-faint);
+  background: transparent;
+}
+
+.slipbox-piles-card-address,
+.slipbox-piles-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slipbox-piles-card-address {
+  color: var(--text-muted);
+}
+
+/* A card without an address starts where the addresses do. */
+.slipbox-piles-card-title:first-child {
+  grid-column: 1 / -1;
 }
 
 /* Follows the pointer once a dragged card has left the Desk pane. */

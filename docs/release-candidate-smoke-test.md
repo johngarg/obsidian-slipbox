@@ -88,6 +88,14 @@ test. Record unexpected warnings or errors under Findings.
 - [ ] Choose **New card in this pile** from a closed pile, a card in an open pile, an
   empty named pile, Unfiled and a sidebar row. Each card joins that pile, is in
   view and has focus.
+- [ ] List the cards of several piles with their arrows, including Unfiled and a pile
+  with a missing note. The Desk does not move. Click a card in a closed pile: the
+  pile opens, and that card is in view, has focus and is marked in the list. Repeat
+  with no Slipbox Desk tab open.
+- [ ] Right-click a listed card and compare the menu with the one on a card in an open
+  pile. **View**, **Edit card**, **File card** and **Show in Deck** bring the Desk to
+  the front; the other actions leave it where it is. Drop a Deck card on a listed
+  card and confirm it joins the end of that pile.
 - [ ] Create a Canvas from a pile and confirm its cards appear as file nodes.
 - [ ] Delete a test card and confirm Obsidian uses its configured deletion policy.
 

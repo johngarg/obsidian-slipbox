@@ -109,7 +109,6 @@ import {
   cyclePileTopCard,
   deskCardIsShown,
   deskHasFiledCards,
-  moveCardWithinPile,
   namedPilesWithFiledCards,
   pileTopCard,
   placeFiledCardInPileOrdinal,
@@ -798,6 +797,11 @@ export class DeckView extends ItemView {
     return this.cardFocus?.pileId ?? null;
   }
 
+  /** The focused card, when it belongs to a pile. */
+  get focusedDeskCardPath(): string | null {
+    return this.focusedPileId === null ? null : this.cardFocus?.path ?? null;
+  }
+
   /** Finish any open edit in this view before changing the Desk from elsewhere. */
   runAfterEditing(
     reason: string,
@@ -812,12 +816,39 @@ export class DeckView extends ItemView {
    */
   async goToPile(pileId: string, path?: string): Promise<void> {
     await this.inlineEditor.runAfter("go-to-pile", () => {
-      this.contentEl.focus({ preventScroll: true });
-      this.focusPileNavigationTarget({ surface: "desk", pileId }, path);
-      this.pendingPileId = pileId;
-      this.pendingPileCard = path;
-      this.showPendingPile();
+      this.showPile(pileId, path);
     });
+  }
+
+  /** Open a pile at one of its cards. Returns false if an open edit prevents it. */
+  async goToCard(pileId: string, path: string): Promise<boolean> {
+    return this.inlineEditor.runAfter("go-to-card", async () => {
+      const desk = this.plugin.deskService;
+      // A single card is already in full view.
+      if (desk.pathsInPile(pileId).length > 1 && !desk.isPileExpanded(pileId)) {
+        await desk.setPileExpanded(pileId, true);
+      }
+      this.showPile(pileId, path);
+    });
+  }
+
+  /** Run an action that shows a card, for a card chosen outside this view. */
+  async runDeskCardAction(
+    action: SlipboxAction,
+    pileId: string,
+    path: string,
+  ): Promise<void> {
+    if (action === "show-card-in-deck" || await this.goToCard(pileId, path)) {
+      this.runCardAction(action, path, "desk", pileId);
+    }
+  }
+
+  private showPile(pileId: string, path?: string): void {
+    this.contentEl.focus({ preventScroll: true });
+    this.focusPileNavigationTarget({ surface: "desk", pileId }, path);
+    this.pendingPileId = pileId;
+    this.pendingPileCard = path;
+    this.showPendingPile();
   }
 
   private showPendingPile(): void {
@@ -1504,16 +1535,16 @@ export class DeckView extends ItemView {
         break;
       case "move-desk-card-left":
         if (target?.surface === "desk") {
-          void this.moveDeskCardBy(target.file.path, -1);
+          void this.plugin.deskService.moveCardBy(target.file.path, -1);
         } else if (target === null && this.cardFocus?.surface === "desk") {
-          void this.moveDeskCardBy(this.cardFocus.path, -1);
+          void this.plugin.deskService.moveCardBy(this.cardFocus.path, -1);
         }
         break;
       case "move-desk-card-right":
         if (target?.surface === "desk") {
-          void this.moveDeskCardBy(target.file.path, 1);
+          void this.plugin.deskService.moveCardBy(target.file.path, 1);
         } else if (target === null && this.cardFocus?.surface === "desk") {
-          void this.moveDeskCardBy(this.cardFocus.path, 1);
+          void this.plugin.deskService.moveCardBy(this.cardFocus.path, 1);
         }
         break;
       case "delete-card":
@@ -3114,29 +3145,6 @@ export class DeckView extends ItemView {
       this.contentEl.win.cancelAnimationFrame(this.viewportCenteringFrame);
       this.viewportCenteringFrame = null;
     }
-  }
-
-  private async moveDeskCardBy(
-    cardRef: string,
-    delta: -1 | 1,
-  ): Promise<void> {
-    const position = this.plugin.deskService.positionOf(cardRef);
-    if (position === null) {
-      return;
-    }
-    const target = Math.max(
-      0,
-      Math.min(position.pileSize - 1, position.cardIndex + delta),
-    );
-    if (target === position.cardIndex) {
-      return;
-    }
-    await this.plugin.deskService.replace(moveCardWithinPile(
-      this.plugin.deskService.snapshot,
-      position.pileId,
-      position.cardIndex,
-      target,
-    ));
   }
 
   private goToDeckBoundary(boundary: "start" | "end"): void {

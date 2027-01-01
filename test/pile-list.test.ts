@@ -58,6 +58,20 @@ describe("pileRows", () => {
     assert.equal(rows[3]?.count, 300);
     assert.equal(rows[3]?.detail.split(" · ").length, 12);
   });
+
+  test("lists the cards of chosen piles in order, keeping the place of missing notes", () => {
+    const rows = pileRows(desk([
+      pile("a", ["A1", "U1", "A3"], { top: "A3", missing: [{ card: card("A2"), after: "A1" }] }),
+      pile("b", ["B1"]),
+      pile("c", [], { name: "Empty" }),
+    ]), text, new Set(["a", "c", "gone"]));
+    assert.deepEqual(rows[0]?.cards?.map(({ path, address, missing }) => [path, address, missing]), [
+      ["A1", "a1", false], ["A2", "a2", true], ["U1", undefined, false], ["A3", "a3", false],
+    ]);
+    assert.equal(rows[0]?.cards?.[2]?.title, "Title of U1");
+    assert.equal(rows[1]?.cards, undefined);
+    assert.deepEqual(rows[2]?.cards, []);
+  });
 });
 
 describe("reordering", () => {
@@ -124,10 +138,11 @@ describe("resolvePileRowDrop", () => {
   });
 
   test("only the topmost element can be the target", () => {
-    const row = { closest: () => row } as unknown as HTMLElement;
+    const row = {} as HTMLElement;
+    const inPile = { closest: () => ({ querySelector: () => row }) } as unknown as Element;
     const cover = { closest: () => null } as unknown as Element;
-    assert.equal(pileRowAtPoint([row]), row);
-    assert.equal(pileRowAtPoint([cover, row]), null);
+    assert.equal(pileRowAtPoint([inPile]), row);
+    assert.equal(pileRowAtPoint([cover, inPile]), null);
     assert.equal(pileRowAtPoint([]), null);
   });
 });

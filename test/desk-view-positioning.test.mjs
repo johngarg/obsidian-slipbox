@@ -11,6 +11,7 @@ const load = await bundleFixture(`
   export { DeckViewport } from './src/deck-viewport.ts';
   export { DeskRenderer } from './src/desk-view.ts';
   export { DeskService } from './src/desk-service.ts';
+  export { PilesView } from './src/piles-view.ts';
   export { DEFAULT_SETTINGS } from './src/settings.ts';
 `);
 const stylesheet = readFileSync('styles.css', 'utf8');
@@ -90,7 +91,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
   }
   const view=await addView();await tick();
   t.after(()=>{for(const v of views){v.deskRenderer.clear();v.cardDrag.dispose();}window.happyDOM.abort();});
-  return {p,view,views,window,menus,modals,notices,created,addView,renders,
+  return {...exports,p,view,views,window,menus,modals,notices,created,addView,renders,
     pointer(target,type,x,y){target.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:7,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y}));},
     pile:(id='p0',v=view)=>[...v.spaceEl.querySelectorAll('.slipbox-desk-pile')].find(el=>el.dataset.pileId===id),
     frame:async()=>{const jobs=[...frames.values()];frames.clear();jobs.forEach(cb=>cb(1000));await tick();},
@@ -578,7 +579,7 @@ test('a pile on a Desk that is not laid out yet is shown once it is', async t =>
 /** Sidebar rows beside the 1200 px wide Desk, and the pointer over one of them. */
 function sidebar(s) {
   const rows = new Map(s.p.deskService.snapshot.piles.map(({ id }) => {
-    const row = s.window.document.body.createEl('button', { cls: 'slipbox-piles-row', attr: { 'data-pile-id': id } });
+    const row = s.window.document.body.createDiv({ cls: 'slipbox-piles-item' }).createEl('button', { cls: 'slipbox-piles-row', attr: { 'data-pile-id': id } });
     return [id, row];
   }));
   const label = () => s.window.document.querySelector('.slipbox-drag-label');
@@ -716,4 +717,46 @@ test('going to one card of an open pile pans to that card', async t => {
   // The 1200 px wide Desk centres the card.
   assert.equal(s.view.spaceOffsetX - before, 600 - (4000 + 188));
   assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'C.md', pileId: 'p0' });
+});
+
+test('a card has the same menu in the sidebar as in an open pile', async t => {
+  const s = await subject(t), desk = s.p.deskService;
+  const pane = Object.assign(Object.create(s.PilesView.prototype), { plugin: s.p, app: s.p.app });
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile), expandedPileIds: ['p0', 'p1'] });
+  for (const [id, path] of [['p0', 'A.md'], ['p0', 'C.md'], ['p1', 'B.md']]) {
+    const entries = () => s.menus.at(-1).items.map(({ title, disabled }) => [title, disabled === true]);
+    openMenu(s, s.pile(id).querySelector(`[data-card-ref="${path}"]`));
+    const onDesk = entries();
+    pane.showCardMenu(new s.window.MouseEvent('contextmenu'), path);
+    assert.deepEqual(entries(), onDesk, path);
+    assert.ok(onDesk.length > 10);
+  }
+});
+
+test('going to a listed card opens its pile, unless it is the only card', async t => {
+  const s = await subject(t), desk = s.p.deskService, ran = [];
+  Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {} });
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  assert.equal(await s.view.goToCard('p0', 'C.md'), true);
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), ['p0']);
+  assert.equal(s.view.focusedDeskCardPath, 'C.md');
+  assert.equal(s.view.focusedPileId, 'p0');
+  await s.view.goToCard('p1', 'B.md');
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), ['p0']);
+  assert.equal(s.view.focusedDeskCardPath, 'B.md');
+  await desk.setPileExpanded('p0', false);
+  s.view.runCardAction = (action, path, surface, pileId) => { ran.push([action, path, surface, pileId, s.view.focusedDeskCardPath]); return true; };
+  // Showing a card in the Deck needs no change on the Desk; viewing it does.
+  await s.view.runDeskCardAction('show-card-in-deck', 'p0', 'C.md');
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), []);
+  await s.view.runDeskCardAction('toggle-viewed-card', 'p0', 'C.md');
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), ['p0']);
+  assert.deepEqual(ran, [['show-card-in-deck', 'C.md', 'desk', 'p0', 'B.md'], ['toggle-viewed-card', 'C.md', 'desk', 'p0', 'C.md']]);
+  // An edit that cannot be saved keeps the Desk where it is.
+  s.view.inlineEditor = { ...s.view.inlineEditor, runAfter: async () => false };
+  await s.view.runDeskCardAction('edit-card', 'p1', 'B.md');
+  assert.equal(ran.length, 2);
+  assert.equal(s.view.focusedDeskCardPath, 'C.md');
 });

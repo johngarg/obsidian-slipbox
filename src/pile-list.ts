@@ -1,9 +1,18 @@
 import {
   pileLabel,
+  pileSequence,
   pileTopCard,
   type DeskPile,
   type DeskState,
 } from "./desk-state.js";
+
+export interface PileCardRow {
+  readonly path: string;
+  readonly address?: string;
+  readonly title: string;
+  /** The card's note is unavailable, and its place is being kept. */
+  readonly missing: boolean;
+}
 
 export interface PileRow {
   readonly id: string;
@@ -16,6 +25,8 @@ export interface PileRow {
   readonly missing: number;
   /** What is in the pile, in one line. */
   readonly detail: string;
+  /** The pile's cards in order, when they are listed below the row. */
+  readonly cards?: readonly PileCardRow[];
 }
 
 export interface PileRowText {
@@ -51,13 +62,27 @@ function pileDetail(pile: DeskPile, text: PileRowText): string {
   return missing === 0 ? cards : `${missingDetail(missing)} · ${cards}`;
 }
 
+function pileCardRows(pile: DeskPile, text: PileRowText): readonly PileCardRow[] {
+  const missing = new Set(pile.missing?.map(({ card }) => card.cardRef));
+  return pileSequence(pile).map(({ cardRef: path }): PileCardRow => {
+    const address = text.address(path);
+    return {
+      path,
+      ...(address === undefined ? {} : { address }),
+      title: text.title(path),
+      missing: missing.has(path),
+    };
+  });
+}
+
 /**
- * The piles as a list. Unfiled is shown first wherever it lies in the Desk
+ * The piles as a list, with the cards of the listed piles. Unfiled is shown first wherever it lies in the Desk
  * order; the other piles follow that order.
  */
 export function pileRows(
   state: DeskState,
   text: PileRowText,
+  listed: ReadonlySet<string> = new Set(),
 ): readonly PileRow[] {
   const rows = state.piles.map((pile, index): PileRow => ({
     id: pile.id,
@@ -68,6 +93,7 @@ export function pileRows(
     count: pile.cards.length,
     missing: pile.missing?.length ?? 0,
     detail: pileDetail(pile, text),
+    ...(listed.has(pile.id) ? { cards: pileCardRows(pile, text) } : {}),
   }));
   return [
     ...rows.filter((row) => row.unfiled),

@@ -166,13 +166,12 @@ export function resolveDeckCardDrop(
     };
 }
 
-/** The row of the Piles sidebar beneath the pointer, if it is uncovered. */
+/** The row of the pile beneath the pointer in the Piles sidebar, or of its listed cards. */
 export function pileRowAtPoint(
   elements: readonly Element[],
 ): HTMLElement | null {
-  return elements[0]?.closest<HTMLElement>(
-    ".slipbox-piles-row[data-pile-id]",
-  ) ?? null;
+  return elements[0]?.closest(".slipbox-piles-item")
+    ?.querySelector<HTMLElement>(".slipbox-piles-row") ?? null;
 }
 
 /**

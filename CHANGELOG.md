@@ -52,8 +52,9 @@ initial public beta.
 
 ### Fixed
 
-- When Branch View is on the left, branches with short labels such as `1`
-  and `2` sit closer together. Each column leaves room for its widest label.
+- When Branch View is on the left, numbered branches can sit as close
+  together as cards on the same strand. Longer labels and nearby branch
+  controls get extra room where they need it.
 
 ## [0.16.1] - 2026-12-23
 

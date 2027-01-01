@@ -307,6 +307,14 @@ export default class SlipboxPlugin extends Plugin {
     return view instanceof DeckView ? view : null;
   }
 
+  /** The Desk at a point of the window, given the elements there, topmost first. */
+  deckAt(elements: readonly Element[]): DeckView | null {
+    const top = elements[0];
+    return top === undefined
+      ? null
+      : this.deckViews().find((view) => view.contentEl.contains(top)) ?? null;
+  }
+
   async openPilesSidebar(): Promise<void> {
     const { workspace } = this.app;
     // The pane stays wherever the user has moved it.

@@ -727,6 +727,25 @@ button.slipbox-desk-pile-cycle svg {
   border-left: 4px solid var(--interactive-accent);
 }
 
+.slipbox-desk-card.is-insertion-target-after {
+  border-right: 4px solid var(--interactive-accent);
+}
+
+/* Where a card dragged from the Piles sidebar would start a new pile. */
+.slipbox-desk-new-pile-outline {
+  position: absolute;
+  top: calc(50% + var(--slipbox-pile-y, 0px));
+  left: calc(50% + var(--slipbox-pile-x, 0px));
+  z-index: 250;
+  box-sizing: border-box;
+  width: var(--_slipbox-desk-width);
+  aspect-ratio: var(--slipbox-card-aspect-ratio, 1.5);
+  border: 2px dashed var(--interactive-accent);
+  border-radius: var(--slipbox-card-radius, 7px);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
 .slipbox-desk-pile.is-expanded .slipbox-desk-card {
   flex-basis: var(--_slipbox-desk-width);
   width: var(--_slipbox-desk-width);

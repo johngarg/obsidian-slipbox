@@ -7,7 +7,8 @@ import { setCardTooltip } from "./card-tooltip.js";
 import type { DeskCanvasService } from "./desk-canvas-service.js";
 import { addDeskCardMenuItems, type DeskCardMenuEnvironment } from "./desk-card-menu.js";
 import type { DeskService } from "./desk-service.js";
-import { resolvePileListDrop } from "./desk-drop.js";
+import type { DeckView } from "./deck-view.js";
+import { resolvePileListDrop, type DeskPlace } from "./desk-drop.js";
 import { movePileBeside, type DeskState } from "./desk-state.js";
 import { DragLabel } from "./drag-label.js";
 import { promptForText } from "./modals.js";
@@ -55,6 +56,8 @@ export interface PilesViewHost {
     path: string,
   ): Promise<void>;
   addNamedPile(name: string): Promise<void>;
+  /** The Desk at a point of the window, given the elements there, topmost first. */
+  deckAt(elements: readonly Element[]): DeckView | null;
   /** Finish an open card edit in the Desk that was used last. */
   runAfterDeskEditing(
     reason: string,
@@ -494,8 +497,10 @@ export class PilesView extends ItemView {
     const { deskService } = this.plugin;
     const label = new DragLabel();
     let target: PileCardDrop | null = null;
+    let deck: DeckView | null = null;
+    let onDesk: { readonly view: DeckView; readonly place: DeskPlace } | null = null;
     // The card can leave the Desk during the drag, for example when its note goes.
-    const place = (drop: PileCardDrop): DeskState | undefined =>
+    const placeInList = (drop: PileCardDrop): DeskState | undefined =>
       deskService.contains(path)
         ? resolvePileListDrop(deskService.snapshot, path, drop)?.state
         : undefined;
@@ -506,21 +511,31 @@ export class PilesView extends ItemView {
       move: ({ clientX, clientY }) => {
         target = this.listEl === null ? null : pileListDropAt(this.listEl, clientX, clientY);
         // Mark nothing where the card already is.
-        if (target !== null && place(target) === undefined) target = null;
+        if (target !== null && placeInList(target) === undefined) target = null;
         show(target);
+
+        const elements = element.doc.elementsFromPoint(clientX, clientY);
+        const view = this.plugin.deckAt(elements);
+        if (view !== deck) deck?.clearListedCardPreview();
+        deck = view;
+        const place = view?.previewListedCard(path, clientX, clientY, elements) ?? null;
+        onDesk = view === null || place === null ? null : { view, place };
         label.show(element.doc, text, clientX, clientY);
       },
       drop: () => {
         const dropped = target;
-        if (dropped !== null) {
+        if (onDesk !== null) {
+          void onDesk.view.dropListedCard(path, onDesk.place);
+        } else if (dropped !== null) {
           void this.plugin.runAfterDeskEditing("piles-move-card", async () => {
-            const next = place(dropped);
+            const next = placeInList(dropped);
             if (next !== undefined) await deskService.replace(next);
           });
         }
       },
       clear: () => {
         show(null);
+        deck?.clearListedCardPreview();
         label.remove();
       },
     });

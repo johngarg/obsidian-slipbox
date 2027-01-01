@@ -98,6 +98,9 @@ test. Record unexpected warnings or errors under Findings.
 - [ ] Drop a Deck card, a Deck card already in a pile, and a card from an open pile
   between listed cards. Each lands at the line, and the list scrolls while a card
   is held at its edge.
+- [ ] Drag a listed card onto free space on the Desk, between the cards of an open
+  pile, and onto a closed pile. It lands at the outline, at the line, and at the
+  end. The card is then selected on the Desk, or the card a closed pile shows.
 - [ ] Drag listed cards within a pile, into another list, and onto the row of a pile
   whose cards are not listed. Each lands at the line or at the end of the marked
   pile, and the Desk shows the same order. Escape and dropping outside the list

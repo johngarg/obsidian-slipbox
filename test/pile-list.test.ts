@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { resolvePileListDrop } from "../src/desk-drop.js";
+import { resolveDeskPlaceDrop, resolvePileListDrop } from "../src/desk-drop.js";
 import type { DeskPile, DeskState } from "../src/desk-state.js";
 import { movePileBeside } from "../src/desk-state.js";
 import { pileListAtPoint } from "../src/pile-list-drop.js";
@@ -188,6 +188,25 @@ describe("resolvePileListDrop", () => {
     assert.equal(pileListAtPoint([inList]), list);
     assert.equal(pileListAtPoint([cover, inList]), null);
     assert.equal(pileListAtPoint([]), null);
+  });
+});
+
+describe("resolveDeskPlaceDrop", () => {
+  const state = desk([pile("a", ["A", "B"]), pile("b", ["C"], { name: "Draft" })]);
+  const position = { x: 40, y: -30 };
+
+  test("starts a pile at a free place, and keeps an emptied named pile", () => {
+    const split = resolveDeskPlaceDrop(state, "A", { position }, "new");
+    assert.deepEqual(split?.state.piles, [pile("a", ["B"]), pile("new", ["A"], { position }), pile("b", ["C"], { name: "Draft" })]);
+    assert.deepEqual([split?.focusPath, split?.pileId], ["A", "new"]);
+    const named = resolveDeskPlaceDrop(state, "C", { position }, "new");
+    assert.deepEqual(named?.state.piles.slice(1), [pile("b", [], { name: "Draft" }), pile("new", ["C"], { position })]);
+  });
+
+  test("uses a place in a pile as the sidebar does, and ignores a card that left", () => {
+    const place = { pileId: "a", beside: { path: "B", side: "before" as const } };
+    assert.deepEqual(resolveDeskPlaceDrop(state, "C", place, "new"), resolvePileListDrop(state, "C", place));
+    assert.equal(resolveDeskPlaceDrop(state, "X", { position }, "new"), null);
   });
 });
 

@@ -19,6 +19,7 @@ async function subject(t, piles = [
 ], { indexed = true } = {}) {
   const window = new Window(), doc = window.document, menus = [], modals = [], calls = [];
   installDomShims(window);
+  doc.elementsFromPoint = () => [];
   class ItemView { constructor(leaf) { this.leaf = leaf; this.app = app; this.contentEl = doc.body.createDiv(); } }
   class Menu {
     constructor() { this.items = []; menus.push(this); }
@@ -529,4 +530,47 @@ test('a card or pile lands where the button is released, not where it last moved
   await tick();
   assert.equal(s.order(), 'eaud');
   assert.equal(s.view.listEl.querySelector('.is-insert-before, .is-insert-after, .is-card-drop-target, .is-dragging'), null);
+});
+
+test('a listed card dragged onto a Desk is previewed and dropped there', async t => {
+  const s = await cardLists(t), card = s.card('B.md'), log = [];
+  const desks = ['one', 'two'].map(name => {
+    const { view } = name === 'one' ? s.p.deckViews()[0].leaf : s.deck(name);
+    view.contentEl = s.doc.body.createDiv();
+    return Object.assign(view, {
+      previewListedCard: (path, x, y, elements) => { log.push(`${name} ${path} ${x},${y}`); return elements[1] === undefined ? { position: { x, y } } : null; },
+      clearListedCardPreview: () => { log.push(`${name} clear`); },
+      dropListedCard: async (path, { position }) => { log.push(`${name} drop ${path} ${position.x},${position.y}`); },
+    });
+  });
+  const over = (...elements) => { s.doc.elementsFromPoint = () => elements; };
+  const start = () => { s.pointer(card, 'pointerdown', 50, 150); log.length = 0; };
+  start();
+  s.pointer(card, 'pointermove', 50, 245);
+  assert.deepEqual(log, []);
+  over(desks[0].contentEl);
+  s.pointer(card, 'pointermove', -100, 200);
+  over(desks[1].contentEl.createDiv());
+  s.pointer(card, 'pointermove', -700, 200);
+  assert.equal(s.label(), 'B · Title B.md');
+  // The drop aims where the button came up.
+  s.pointer(card, 'pointerup', -710, 210);
+  await tick();
+  assert.deepEqual(log, ['one B.md -100,200', 'one clear', 'two B.md -700,200', 'two B.md -710,210', 'two clear', 'two drop B.md -710,210']);
+  assert.equal(s.label(), undefined);
+
+  // Where the Desk has no place for it, and after Escape, nothing is dropped.
+  start();
+  over(desks[0].contentEl, desks[0].contentEl);
+  s.pointer(card, 'pointermove', -100, 200);
+  s.pointer(card, 'pointerup', -100, 200);
+  start();
+  over(desks[0].contentEl);
+  s.pointer(card, 'pointermove', -100, 200);
+  s.key(s.window, 'Escape');
+  s.pointer(card, 'pointerup', -100, 200);
+  await tick();
+  assert.deepEqual(log, ['one B.md -100,200', 'one clear']);
+  assert.equal(s.piles(), 'ABC U D ');
+  assert.equal(s.changes(), 0);
 });

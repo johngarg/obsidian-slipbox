@@ -20,7 +20,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 // Real settings publication, Deck refresh, Desk rendering, and pointer handlers.
 // The fixture supplies the Deck pane shell, host services and browser measurements.
-async function subject(t, { orientation = 'horizontal', model = 'drawer', positions = [{ x: 400, y: 250 }, { x: -800, y: 200 }], expanded = false, hidden = false } = {}) {
+async function subject(t, { orientation = 'horizontal', model = 'drawer', positions = [{ x: 400, y: 250 }, { x: -800, y: 200 }], expanded = false, hidden = false, more = [] } = {}) {
   const window = new Window(), doc = window.document, menus = [], frames = new Map(), renders = [];
   let frameId = 0;
   window.requestAnimationFrame = cb => { frames.set(++frameId, cb); return frameId; };
@@ -40,7 +40,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     MarkdownRenderer: { async render(_app, body, el, path) { renders.push(path); el.textContent = body; } } }, { get: (target, key) => target[key] ?? class {} });
     const exports = load(obsidian, { HTMLElement: window.HTMLElement, Element: window.Element, CSS: window.CSS });
   const { Plugin, DeckView, DeckViewport, DeskRenderer, DeskService, DEFAULT_SETTINGS } = exports;
-  const files = ['A.md', 'B.md', 'C.md'].map(path => new TFile(path));
+  const files = ['A.md', 'B.md', 'C.md', ...more].map(path => new TFile(path));
   const filed = files.map((file, index) => ({ file, path: file.path, address: String(index + 1) }));
   const style = doc.createElement('style'); style.textContent = stylesheet; doc.head.append(style);
   const p = Object.create(Plugin.prototype), views = [], notices = [], created = [];
@@ -871,4 +871,77 @@ test('a list scrolls under a card from the Desk that is held at its edge, until 
   await wait(50);
   assert.equal(side.list.scrollTop, scrolled);
   s.pointer(header, 'pointercancel', 700, 790);
+});
+
+/** Three cards in an open pile p0, one in a closed pile p1, and what the Desk marks. */
+async function listedCards(t) {
+  const s = await subject(t, { expanded: true, more: ['D.md', 'E.md'] }), desk = s.p.deskService, { view } = s, calls = [];
+  s.p.app.workspace.setActiveLeaf = leaf => { calls.push(leaf); };
+  Object.assign(view, { leaf: 'desk leaf', app: s.p.app, focusDeskCard: (path, pileId) => { view.cardFocus = { surface: 'desk', path, pileId }; } });
+  const filed = paths => paths.map(cardRef => ({ cardRef, kind: 'filed' }));
+  await desk.replace({ ...desk.snapshot, piles: [{ ...desk.snapshot.piles[0], cards: filed(['A.md', 'D.md', 'B.md']) }, { ...desk.snapshot.piles[1], cards: filed(['C.md', 'E.md']) }] });
+  // The open cards lie side by side, 100 px wide, from 0.
+  const measure = () => s.pile('p0').querySelectorAll('.slipbox-desk-card').forEach((card, index) => { card.getBoundingClientRect = () => new s.window.DOMRect(index * 100, 0, 100, 100); });
+  measure();
+  const marks = () => [...view.contentEl.querySelectorAll('.is-insertion-target, .is-insertion-target-after, .is-card-drop-target')].map(el =>
+    `${el.classList.contains('is-insertion-target') ? 'before' : el.classList.contains('is-insertion-target-after') ? 'after' : 'on'} ${el.dataset.cardRef ?? el.dataset.pileId}`).join();
+  const outline = () => view.contentEl.querySelector('.slipbox-desk-new-pile-outline');
+  const over = (path, x, y, ...elements) => view.previewListedCard(path, x, y, elements);
+  const drop = async (path, place) => { view.clearListedCardPreview(); await view.dropListedCard(path, place); s.view.installMeasurements(); measure(); };
+  return { ...s, desk, calls, marks, outline, over, drop };
+}
+
+test('a listed card over free space is outlined there, and starts a new pile', async t => {
+  const s = await listedCards(t), place = s.over('D.md', 700, 300, s.view.stageEl);
+  // The same place as for a card dragged out of an open pile.
+  assert.deepEqual(plain(place), { position: { x: 700 - 637, y: 300 - 381 } });
+  assert.equal(s.outline().style.getPropertyValue('--slipbox-pile-x'), '63px');
+  assert.equal(s.outline().style.getPropertyValue('--slipbox-pile-y'), '-81px');
+  s.over('D.md', 710, 300, s.view.stageEl);
+  assert.equal(s.view.contentEl.querySelectorAll('.slipbox-desk-new-pile-outline').length, 1);
+  await s.drop('D.md', place);
+  assert.equal(s.outline(), null);
+  assert.deepEqual(refs(s), [['A.md', 'B.md'], ['D.md'], ['C.md', 'E.md']]);
+  const added = s.desk.snapshot.piles[1];
+  assert.deepEqual(plain(added.position), { x: 63, y: -81 });
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'D.md', pileId: added.id });
+  assert.deepEqual(s.calls, ['desk leaf']);
+});
+
+test('a listed card goes into an open pile at the line, and to the end of a closed one', async t => {
+  const s = await listedCards(t), open = s.pile('p0');
+  const card = path => open.querySelector(`[data-card-ref="${path}"]`);
+  let place = s.over('C.md', 120, 50, card('D.md'), open);
+  assert.equal(s.marks(), 'on p0,before D.md');
+  await s.drop('C.md', place);
+  assert.equal(s.marks(), '');
+  assert.deepEqual(refs(s), [['A.md', 'C.md', 'D.md', 'B.md'], ['E.md']]);
+  // Within its own open pile, also in the gap between two cards.
+  place = s.over('A.md', 390, 50, s.pile('p0'));
+  assert.equal(s.marks(), 'on p0,after B.md');
+  await s.drop('A.md', place);
+  assert.deepEqual(refs(s), [['C.md', 'D.md', 'B.md', 'A.md'], ['E.md']]);
+  place = s.over('D.md', 0, 0, s.pile('p1'));
+  assert.equal(s.marks(), 'on p1');
+  await s.drop('D.md', place);
+  assert.deepEqual(refs(s), [['C.md', 'B.md', 'A.md'], ['E.md', 'D.md']]);
+  // A closed pile keeps showing its own card, so that one is selected.
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'E.md', pileId: 'p1' });
+});
+
+test('a listed card marks nothing where it already is, or over something in front of the Desk', async t => {
+  const s = await listedCards(t), open = s.pile('p0'), { snapshot } = s.desk;
+  const nothing = (...args) => { assert.equal(s.over(...args), null); assert.equal(s.marks(), ''); assert.equal(s.outline(), null); };
+  nothing('D.md', 150, 50, open.querySelector('[data-card-ref="D.md"]'), open);
+  nothing('C.md', 0, 0, s.pile('p1'));
+  nothing('D.md', 1300, 300, s.view.stageEl);
+  nothing('X.md', 700, 300, s.view.stageEl);
+  // A Deck card only hides the Desk when the Deck has been brought to the front.
+  const deck = s.view.stageEl.createDiv({ cls: 'slipbox-deck-cards' });
+  assert.ok(s.over('D.md', 700, 300, deck.createDiv(), s.view.stageEl));
+  for (const cls of ['slipbox-viewed-card', 'slipbox-deck-map', 'slipbox-deck-cards is-in-front']) nothing('D.md', 700, 300, s.view.stageEl.createDiv({ cls }), s.view.stageEl);
+  // The card's note went during the drag.
+  await s.drop('X.md', { position: { x: 0, y: 0 } });
+  assert.equal(s.desk.snapshot, snapshot);
+  assert.deepEqual(s.calls, []);
 });

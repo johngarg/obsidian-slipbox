@@ -104,6 +104,7 @@ import {
   DeckViewport,
 } from "./deck-viewport.js";
 import { returnTargetsChanged } from "./desk-confirmation.js";
+import { resolveDeskPlaceDrop, type DeskPlace } from "./desk-drop.js";
 import {
   collapseAllPiles,
   cyclePileTopCard,
@@ -841,6 +842,38 @@ export class DeckView extends ItemView {
     if (action === "show-card-in-deck" || await this.goToCard(pileId, path)) {
       this.runCardAction(action, path, "desk", pileId);
     }
+  }
+
+  /** See `DeskRenderer.previewListedCard`. */
+  previewListedCard(
+    path: string,
+    x: number,
+    y: number,
+    elements: readonly Element[],
+  ): DeskPlace | null {
+    return this.deskRenderer.previewListedCard(path, x, y, elements);
+  }
+
+  clearListedCardPreview(): void {
+    this.deskRenderer.clearListedCardPreview();
+  }
+
+  /** Drop a card from the Piles sidebar on this Desk, and select it here. */
+  async dropListedCard(path: string, place: DeskPlace): Promise<void> {
+    await this.inlineEditor.runAfter("piles-card-to-desk", async () => {
+      const desk = this.plugin.deskService;
+      // The card can leave the Desk during the drag, for example when its note goes.
+      const result = desk.contains(path)
+        ? resolveDeskPlaceDrop(desk.snapshot, path, place, desk.createPileId())
+        : null;
+      if (result === null) {
+        return;
+      }
+      this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+      this.contentEl.focus({ preventScroll: true });
+      this.focusDeskCard(result.focusPath, result.pileId);
+      await desk.replace(result.state);
+    });
   }
 
   private showPile(pileId: string, path?: string): void {

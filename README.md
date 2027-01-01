@@ -41,11 +41,13 @@ Click the arrow beside a pile to list its cards in order. This leaves the Desk a
 
 Drag a listed card to another place in its list, or into the list of another pile. You can also drop a card from the Deck or from an open pile between listed cards. A line shows where it will go. Dropping it on a pile's row adds it to the end of that pile, which also works for a pile whose cards are not listed. Press `Esc` to cancel.
 
+You can also drag a listed card onto the Desk. In free space it starts a new pile, where the outline shows. On an open pile it goes between the cards, at the line, and on a closed pile it goes to the end.
+
 With the keyboard, `↑` and `↓` move through piles and listed cards, `→` lists a pile's cards, `←` hides them, and `Enter` goes to the pile or card.
 
 Drag rows to reorder piles, or use **Move up** and **Move down**. This one order sets the list, the pile numbers, the direction of `{` and `}`, and which pile is drawn on top: the last pile is in front. Unfiled is always listed first but keeps its own place in that order, so its number can differ from its row. With **Show tooltips** on, hover over a row to see the number.
 
-You can't drag cards to the sidebar from a Slipbox Desk tab in a separate window.
+You can't drag cards between the sidebar and a Slipbox Desk tab in a separate window.
 
 If a card's note is unavailable, for example because it has not synced yet, its pile shows that a note was not found and keeps its place until the note returns. Right-click the pile and choose **Remove missing cards** to forget it.
 

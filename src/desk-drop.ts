@@ -5,6 +5,8 @@ import {
   pileTopCard,
   placeCardBeside,
   placeFiledCardAtPosition,
+  setPilePosition,
+  splitCardIntoNewPile,
   type DeskPile,
   type DeskPilePosition,
   type DeskState,
@@ -39,6 +41,9 @@ export interface ResolvedDeckCardDrop {
   readonly focusPath: string;
   readonly pileId: string;
 }
+
+/** A place on the Desk for a card from the Piles sidebar: in a pile, or in a new one. */
+export type DeskPlace = PileCardDrop | { readonly position: DeskPilePosition };
 
 const INTERACTIVE_DROP_BLOCKER =
   ".slipbox-card-actions, .slipbox-desk-card-actions, " +
@@ -196,6 +201,26 @@ export function resolvePileListDrop(
         state.expandedPileIds.includes(pileId),
       ),
       pileId,
+    };
+}
+
+/** Place a card that was dragged from the Piles sidebar onto the Desk. */
+export function resolveDeskPlaceDrop(
+  state: DeskState,
+  cardRef: string,
+  place: DeskPlace,
+  newPileId: string,
+): ResolvedDeckCardDrop | null {
+  if (!("position" in place)) {
+    return resolvePileListDrop(state, cardRef, place);
+  }
+  const split = splitCardIntoNewPile(state, cardRef, newPileId);
+  return split === state
+    ? null
+    : {
+      state: setPilePosition(split, newPileId, place.position),
+      focusPath: cardRef,
+      pileId: newPileId,
     };
 }
 

@@ -23,6 +23,8 @@ import {
   coveredDeskDragTarget,
   pileHeaderPositionAtWorkspacePoint,
   pilePositionAtWorkspacePoint,
+  resolvePileListDrop,
+  type DeskPlace,
 } from "./desk-drop.js";
 import {
   addDeskCardActionItems,
@@ -79,6 +81,10 @@ export interface DeskViewHost {
   readonly bookmarks: BookmarkService;
 }
 
+/** What can lie in front of the Desk, where a dropped card would be hidden. */
+const DESK_COVER =
+  ".slipbox-viewed-card, .slipbox-deck-map, .slipbox-deck-cards.is-in-front";
+
 export interface DeskViewActions {
   addDeckOrderingMenuItems(menu: Menu): void;
   jumpToFiledCard(path: string): Promise<void>;
@@ -120,6 +126,7 @@ export class DeskRenderer {
   private renderedState: DeskState | null = null;
   private headerObserver: IntersectionObserver | null = null;
   private readonly listCue = new PileListDropCue();
+  private newPileOutline: HTMLElement | null = null;
   private readonly nearbyHeaders = new Set<string>();
   private priorityHeader: string | null = null;
   private readonly cardHeaderButtonControllers = new Map<string, CardHeaderButtonController>();
@@ -1405,6 +1412,69 @@ export class DeskRenderer {
     await this.plugin.deskService.replace(mergePiles(current, sourcePileId, targetPileId));
   }
 
+  /**
+   * Find and mark where a card dragged from the Piles sidebar would land. Returns
+   * null, and marks nothing, where a drop would change nothing.
+   */
+  previewListedCard(
+    cardRef: string,
+    x: number,
+    y: number,
+    elements: readonly Element[],
+  ): DeskPlace | null {
+    this.clearPileCues();
+    const state = this.plugin.deskService.snapshot;
+    if (
+      cardPosition(state, cardRef) === null ||
+      elements[0]?.closest(DESK_COVER) != null
+    ) {
+      return null;
+    }
+    // The card stays in its own pile during the drag, so that pile has no free space.
+    const pile = cardDropTargetPile(elements, "");
+    const pileId = pile?.dataset.pileId;
+    if (pile === null || pileId === undefined) {
+      const position = this.positionAtPoint(x, y);
+      if (position === null) {
+        return null;
+      }
+      this.newPileOutline = this.pilesAnchorEl?.createDiv({
+        cls: "slipbox-desk-new-pile-outline",
+        attr: { "aria-hidden": "true" },
+      }) ?? null;
+      this.newPileOutline?.setCssProps({
+        "--slipbox-pile-x": `${position.x}px`,
+        "--slipbox-pile-y": `${position.y}px`,
+      });
+      this.rootEl?.addClass("is-dragging-item");
+      return { position };
+    }
+
+    const cards = state.expandedPileIds.includes(pileId)
+      ? Array.from(pile.querySelectorAll<HTMLElement>(".slipbox-desk-card"))
+        .filter((card) => card.dataset.cardRef !== cardRef)
+      : [];
+    const next = insertionIndexForPoint(x, cards.map((card) => {
+      const rect = card.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    }));
+    const side = next < cards.length ? "before" : "after";
+    const neighbour = cards[next] ?? cards.at(-1);
+    const path = neighbour?.dataset.cardRef;
+    const place = path === undefined ? { pileId } : { pileId, beside: { path, side } } as const;
+    if (resolvePileListDrop(state, cardRef, place) === null) {
+      return null;
+    }
+    pile.addClass("is-card-drop-target");
+    neighbour?.addClass(side === "before" ? "is-insertion-target" : "is-insertion-target-after");
+    this.rootEl?.addClass("is-dragging-item");
+    return place;
+  }
+
+  clearListedCardPreview(): void {
+    this.clearPileCues();
+  }
+
   private updateCardDropCues(
     event: PointerEvent,
     sourcePileId: string,
@@ -1535,9 +1605,11 @@ export class DeskRenderer {
   }
 
   private clearPileCues(except?: HTMLElement): void {
+    this.newPileOutline?.remove();
+    this.newPileOutline = null;
     this.rootEl?.querySelectorAll<HTMLElement>(
       ".is-dragging, .is-merge-target, .is-reorder-target, " +
-      ".is-card-drop-target, .is-insertion-target",
+      ".is-card-drop-target, .is-insertion-target, .is-insertion-target-after",
     ).forEach((element) => {
       if (element === except) {
         return;
@@ -1548,6 +1620,7 @@ export class DeskRenderer {
         "is-reorder-target",
         "is-card-drop-target",
         "is-insertion-target",
+        "is-insertion-target-after",
       ]);
       element.setCssProps({ translate: "" });
     });

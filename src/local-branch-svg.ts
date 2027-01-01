@@ -1,4 +1,7 @@
 import { createHtmlElement, createSvgElement } from "./dom.js";
+import {
+  BRANCH_STUB_HIT_EXTENSION, BRANCH_STUB_LENGTH, GAP_HALF_HEIGHT, GAP_HALF_WIDTH,
+} from "./local-branch-geometry.js";
 import { LABEL_HEIGHT, type BranchEdgeLabel } from "./local-branch-labels.js";
 import {
   layoutLocalBranchModel,
@@ -40,8 +43,6 @@ export interface LocalBranchSvgOptions {
 const NODE_LABEL_MAX_LINE_CHARACTERS = 5;
 const NODE_LABEL_MAX_LINES = 2;
 const NODE_LABEL_LINE_HEIGHT = 9;
-const BRANCH_STUB_LENGTH = 12;
-const BRANCH_STUB_HIT_EXTENSION = 10;
 const BRANCH_STUB_HIT_CLEARANCE = 1;
 const DIAGONAL_COMPONENT = Math.SQRT1_2;
 
@@ -52,19 +53,9 @@ export function renderLocalBranchSvg(options: LocalBranchSvgOptions): void {
 
 class LocalBranchSvgRenderer {
   private readonly activeDocument: Document;
-  private readonly visibleDepartureIds: ReadonlySet<string>;
 
   constructor(private readonly options: LocalBranchSvgOptions) {
     this.activeDocument = options.parent.ownerDocument;
-    this.visibleDepartureIds = new Set(
-      options.model.strands
-        .filter((strand) =>
-          strand.role === "departure" &&
-          strand.id !== options.model.expandedDepartureId
-        )
-        .map((strand) => strand.id)
-        .concat(options.model.relationships.map((relationship) => relationship.id)),
-    );
   }
 
   render(): void {
@@ -298,17 +289,8 @@ class LocalBranchSvgRenderer {
     });
     parent.append(group);
 
-    const shown = row.strand.role === "higher" ? row.strand.connection : undefined;
-    const hiddenDepartures = node.departures.filter((departure) =>
-      !this.visibleDepartureIds.has(departure.id) &&
-      !(shown?.fromPath === node.path && shown.kind === departure.kind &&
-        shown.toPath === departure.target.path)
-    );
-    if (
-      node.path !== this.options.model.activePath &&
-      hiddenDepartures.length > 0
-    ) {
-      this.renderStub(parent, row, item, radius, hiddenDepartures);
+    if (item.hiddenDepartures.length > 0) {
+      this.renderStub(parent, row, item, radius, item.hiddenDepartures);
     }
   }
 
@@ -401,10 +383,10 @@ class LocalBranchSvgRenderer {
     group.setAttribute("data-focus-id", `gap:${id}`);
     this.labelSvg(group, `Show ${count} omitted cards`);
     const hit = this.svg("rect");
-    hit.setAttribute("x", String(x - 27));
-    hit.setAttribute("y", String(y - 15));
-    hit.setAttribute("width", "54");
-    hit.setAttribute("height", "30");
+    hit.setAttribute("x", String(x - GAP_HALF_WIDTH));
+    hit.setAttribute("y", String(y - GAP_HALF_HEIGHT));
+    hit.setAttribute("width", String(GAP_HALF_WIDTH * 2));
+    hit.setAttribute("height", String(GAP_HALF_HEIGHT * 2));
     hit.setAttribute("rx", "8");
     const countText = this.svg("text");
     countText.classList.add("slipbox-local-branch-gap-count");

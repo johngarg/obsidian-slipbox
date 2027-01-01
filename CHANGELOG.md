@@ -50,6 +50,12 @@ initial public beta.
 - If the affected piles change during either confirmation, Slipbox cancels
   the action so you can review the changes.
 
+### Fixed
+
+- When Branch View is on the left, numbered branches can sit as close
+  together as cards on the same strand. Longer labels and nearby branch
+  controls get extra room where they need it.
+
 ## [0.16.1] - 2026-12-23
 
 ### Fixed

@@ -404,6 +404,53 @@ describe("local Branch View controller", () => {
     });
   }
 
+  test("four numbered branches beside the Deck use the same step as cards along a strand", () => {
+    const source = branchNode("57,2,25.md", "57,2,25");
+    const current = { ...MODEL.strands[0]!, nodes: fixtureNodes([source]), selectedPath: source.path };
+    const departures = [["f", "4"], ["a", "1"], ["b", "2"], ["d", "3"]] as const;
+    const subject = fixture({
+      ...MODEL, activePath: source.path, activeAddress: source.address,
+      strands: [current, ...departures.map(([suffix, label]) => {
+        const address = source.address + suffix;
+        const target = branchNode(address + ".md", address);
+        return {
+          ...current, id: address, role: "departure" as const,
+          nodes: fixtureNodes([target]), selectedPath: target.path,
+          connection: { fromPath: source.path, toPath: target.path, kind: "explicit" as const, label },
+        };
+      })],
+    }, 520, 900, false, "left");
+    const graph = subject.space.querySelector("svg.slipbox-local-branch-graph")!;
+    const centres = Array.from(graph.querySelectorAll("circle"), (circle) => Number(circle.getAttribute("cx")));
+    const labels = Array.from(graph.querySelectorAll(".slipbox-local-branch-edge-label rect"));
+    assert.equal(centres.length, 5);
+    assert.equal(labels.length, 4);
+    for (const [i, label] of labels.entries()) {
+      assert.equal(Number(label.getAttribute("width")), 18);
+      assert.ok(Math.abs(centres[i]! - centres[i + 1]! - 57.2) < 1e-9);
+    }
+    assertLabelsClear(graph);
+    subject.controller.disconnect();
+  });
+
+  test("a nearby diagonal stub keeps its click target clear of a compact label", () => {
+    const target = branchNode("c.md", "1c");
+    const branch = {
+      ...MODEL.strands[0]!, id: "c", role: "departure" as const,
+      nodes: fixtureNodes([target]), selectedPath: target.path,
+      connection: { fromPath: "a.md", toPath: target.path, kind: "explicit" as const, label: "1" },
+    };
+    const subject = fixture({ ...MODEL, strands: [...MODEL.strands, branch] }, 520, 900, false, "left");
+    const graph = subject.space.querySelector("svg.slipbox-local-branch-graph")!;
+    const hit = graph.querySelector(".slipbox-local-branch-stub-hit")!;
+    const label = graph.querySelector(".slipbox-local-branch-edge-label rect")!;
+    const right = Number(label.getAttribute("x")) + Number(label.getAttribute("width"));
+    // The invisible click target is an 18 px stroke at 45 degrees.
+    assert.ok(right < Number(hit.getAttribute("x2")) - 9 * Math.SQRT1_2);
+    assertLabelsClear(graph);
+    subject.controller.disconnect();
+  });
+
   test("draws inter-strand connections as straight lines", () => {
     const target = branchNode("c.md", "1c");
     const subject = fixture({

@@ -1,3 +1,6 @@
+import {
+  GAP_HALF_HEIGHT, GAP_HALF_WIDTH, NODE_RADIUS, SLOT_WIDTH, STUB_REACH,
+} from "./local-branch-geometry.js";
 import type { LocalBranchLayoutStrand } from "./local-branch-layout.js";
 import type { LocalBranchConnection, LocalBranchRelationship } from "./local-branch-types.js";
 
@@ -13,8 +16,46 @@ export const LABEL_HEIGHT = 18;
 const COLUMN_LABEL_WIDTH = 82;
 const ROW_LABEL_WIDTH = 106;
 const LABEL_GAP = 6;
-// Leave room for the widest gap button (27 px either side) and diagonal stubs.
+// Below the Deck, retain the established spacing around each row.
 const STRAND_CLEARANCE = 34;
+const COMPACT_CLEARANCE = (SLOT_WIDTH - LABEL_HEIGHT) / 2;
+
+/** Before rotation, x measures distance down a vertical strand. A short
+ * label fits between successive circles. Only the two neighbouring slots
+ * can put a button or a diagonal click target in its way. */
+function columnClearance(
+  row: LocalBranchLayoutStrand,
+  side: "left" | "right",
+  labels: readonly { x: number }[],
+): number {
+  const first = row.items[0];
+  if (!first) return COMPACT_CLEARANCE;
+  const higher = row.strand.role === "higher";
+  const stubFacesLabel = higher ? side === "right" : side === "left";
+  let clearance = COMPACT_CLEARANCE;
+  for (const { x } of labels) {
+    const slot = Math.floor((x - first.x) / SLOT_WIDTH);
+    for (let i = slot; i <= slot + 1; i++) {
+      const item = row.items[i];
+      if (!item) continue;
+      const distance = Math.abs(x - item.x) - LABEL_HEIGHT / 2;
+      if (item.kind === "gap") {
+        if (distance < GAP_HALF_HEIGHT + LABEL_GAP) {
+          clearance = Math.max(clearance, GAP_HALF_WIDTH + LABEL_GAP);
+        }
+        continue;
+      }
+      if (distance < NODE_RADIUS) clearance = Math.max(clearance, NODE_RADIUS + LABEL_GAP);
+      if (stubFacesLabel && item.hiddenDepartures.length) {
+        const along = higher ? item.x - x : x - item.x;
+        if (along >= -LABEL_HEIGHT / 2 && along <= STUB_REACH + LABEL_HEIGHT / 2) {
+          return STUB_REACH + LABEL_GAP;
+        }
+      }
+    }
+  }
+  return clearance;
+}
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const SUFFIX = "...";
@@ -85,9 +126,8 @@ export function spaceBranchLabels(
     }
     return [strand.id, { row, positions }];
   }));
-  // Reserve the same rectangle for collision checks even when the name is short.
+  // Labels stay upright. Along a vertical strand only their height matters.
   const labelWidth = left ? COLUMN_LABEL_WIDTH : ROW_LABEL_WIDTH;
-  const thickness = left ? labelWidth : LABEL_HEIGHT;
   const half = (left ? LABEL_HEIGHT : labelWidth) / 2;
   const pending = edges.flatMap(({ edge, fromId, toId }) => {
     const from = rows.get(fromId);
@@ -104,16 +144,18 @@ export function spaceBranchLabels(
     // Keep a return link on the first strand outside its outgoing branches.
     return [{ edge, label, x, start, end, row: Math.max(from.row, to.row) }];
   });
-  type Lane = { end: number; items: typeof pending };
+  type Lane = { end: number; thickness: number; items: typeof pending };
   const lanes = strands.map((): Lane[] => []);
   for (const item of pending.sort((a, b) => a.start - b.start)) {
     const band = lanes[item.row]!;
     let lane = band.find((candidate) => candidate.end + LABEL_GAP <= item.start);
     if (!lane) {
-      lane = { end: 0, items: [] };
+      lane = { end: 0, thickness: 0, items: [] };
       band.push(lane);
     }
     lane.end = item.end;
+    // A column only needs room for its widest visible label.
+    lane.thickness = Math.max(lane.thickness, left ? item.label.width : LABEL_HEIGHT);
     lane.items.push(item);
   }
 
@@ -123,14 +165,18 @@ export function spaceBranchLabels(
     if (band.length > 0) {
       const previous = strands[index - 1];
       // The toolbar occupies the top of a below-card diagram.
-      let y = previous ? previous.y + extra + STRAND_CLEARANCE : left ? 6 : 26;
-      for (const lane of band) {
-        for (const { edge, label, x } of lane.items) {
+      const before = left && previous
+        ? columnClearance(previous, "left", band[0]!.items) : STRAND_CLEARANCE;
+      const after = left
+        ? columnClearance(strand, "right", band[band.length - 1]!.items) : STRAND_CLEARANCE;
+      let y = previous ? previous.y + extra + before : left ? 6 : 26;
+      for (const { thickness, items } of band) {
+        for (const { edge, label, x } of items) {
           labels.set(edge, { ...label, x, y: y + thickness / 2 });
         }
         y += thickness + LABEL_GAP;
       }
-      extra = y - LABEL_GAP + STRAND_CLEARANCE - strand.y;
+      extra = y - LABEL_GAP + after - strand.y;
     }
     if (extra === 0) return strand;
     const y = strand.y + extra;

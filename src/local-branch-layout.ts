@@ -1,3 +1,4 @@
+import { NODE_RADIUS, SLOT_WIDTH } from "./local-branch-geometry.js";
 import {
   branchLinks,
   spaceBranchLabels,
@@ -9,12 +10,13 @@ import type {
   LocalBranchNode,
   LocalBranchStrand,
 } from "./local-branch-model.js";
-import type { LocalBranchConnection } from "./local-branch-types.js";
+import type { LocalBranchConnection, LocalBranchDeparture } from "./local-branch-types.js";
 
 export interface LocalBranchLayoutNode {
   readonly kind: "node";
   readonly id: string;
   readonly node: LocalBranchNode;
+  readonly hiddenDepartures: readonly LocalBranchDeparture[];
   readonly x: number;
   readonly y: number;
 }
@@ -55,9 +57,6 @@ export interface LocalBranchLayoutOptions {
   readonly expandedGapIds?: ReadonlySet<string>;
 }
 
-const NODE_RADIUS = 19;
-const HORIZONTAL_NODE_GAP = 19.2;
-const SLOT_WIDTH = NODE_RADIUS * 2 + HORIZONTAL_NODE_GAP;
 const PADDING_X = 30;
 const PADDING_Y = 26;
 
@@ -72,6 +71,12 @@ export function layoutLocalBranchModel(
     Math.floor((viewportWidth - PADDING_X * 2) / SLOT_WIDTH),
   );
   const requiredPaths = connectionEndpoints(model);
+  const visibleDepartures = new Set(model.relationships.map((edge) => edge.id));
+  for (const strand of model.strands) {
+    if (strand.role === "departure" && strand.id !== model.expandedDepartureId) {
+      visibleDepartures.add(strand.id);
+    }
+  }
   // The current card lines up with the centre of the Deck card. In a long
   // strand, reserve space before it for the parent link and an omission gap.
   const hasParent = model.strands.some((strand) => strand.role === "higher");
@@ -82,6 +87,15 @@ export function layoutLocalBranchModel(
       ? linkedBudget : budget,
     requiredPaths,
     options.expandedGapIds ?? new Set(),
+    (node) => {
+      if (node.path === model.activePath) return [];
+      const shown = strand.role === "higher" ? strand.connection : undefined;
+      return node.departures.filter((departure) =>
+        !visibleDepartures.has(departure.id) &&
+        !(shown?.fromPath === node.path && shown.kind === departure.kind &&
+          shown.toPath === departure.target.path)
+      );
+    },
   ));
   const maxItems = Math.max(1, ...projected.map((items) => items.length));
   const expanded = projected.some((items) => items.length > budget);
@@ -203,12 +217,18 @@ function projectStrand(
   budget: number,
   requiredPaths: ReadonlySet<string>,
   expandedGapIds: ReadonlySet<string>,
+  hiddenDepartures: (node: LocalBranchNode) => readonly LocalBranchDeparture[],
 ): readonly UnpositionedItem[] {
   const { nodes } = strand;
   const result: UnpositionedItem[] = [];
   function appendNode(index: number): void {
     const node = nodes.at(index);
-    if (node !== undefined) result.push(layoutNode(strand, node, index));
+    if (node !== undefined) {
+      result.push({
+        kind: "node", id: `${strand.id}:node:${index}:${node.path}`,
+        node, hiddenDepartures: hiddenDepartures(node),
+      });
+    }
   }
   if (nodes.length <= budget) {
     for (let index = 0; index < nodes.length; index++) appendNode(index);
@@ -255,18 +275,6 @@ function projectStrand(
   }
   appendGap(start, nodes.length);
   return result;
-}
-
-function layoutNode(
-  strand: LocalBranchStrand,
-  node: LocalBranchNode,
-  index: number,
-): Omit<LocalBranchLayoutNode, "x" | "y"> {
-  return {
-    kind: "node",
-    id: `${strand.id}:node:${index}:${node.path}`,
-    node,
-  };
 }
 
 function connectionEndpoints(model: LocalBranchModel): ReadonlySet<string> {

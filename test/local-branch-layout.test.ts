@@ -104,7 +104,7 @@ describe("local branch layout", () => {
   });
 
   for (const placement of ["left", "below"] as const) {
-    test(`keeps branches fixed and shortens only the visible label when ${placement}`, () => {
+    test(`reserves clearance around the visible label and preserves its full text when ${placement}`, () => {
       const left = placement === "left";
       const limit = left ? 10 : 14;
       const cases = [
@@ -129,7 +129,8 @@ describe("local branch layout", () => {
         const cross = left ? "x" : "y";
         const [first, second, third] = layout.strands.map((row) => row.items[0]![cross]);
         const visible = layout.labels.get(connection)!;
-        assert.ok(Math.abs(Math.abs(first! - second!) - (left ? 150 : 86)) < 1e-9);
+        const labelSize = left ? visible.width : 18;
+        assert.ok(Math.abs(Math.abs(first! - second!) - (34 + labelSize + 34)) < 1e-9);
         assert.ok(Math.abs(Math.abs(second! - third!) - 57.2) < 1e-9);
         assert.ok(Math.abs(visible[cross] - (first! + second!) / 2) < 1e-9);
         assert.equal(visible.text, expected);
@@ -138,6 +139,35 @@ describe("local branch layout", () => {
       }
     });
   }
+
+  test("each lane to the left fits its widest label without widening adjacent lanes", () => {
+    const connection = { fromPath: "5.md", toPath: "20.md", kind: "explicit" as const, label: "1" };
+    const departure = {
+      ...model.strands[0]!, id: "departure", role: "departure" as const,
+      nodes: fixtureNodes([node(20), node(21)]), selectedPath: "20.md", connection,
+    };
+    // Two digits at the same height need separate columns. The longer
+    // label sits lower down and can share the column nearest the source.
+    const second = {
+      id: "second", fromStrandId: "current", toStrandId: "departure",
+      fromPath: "4.md", toPath: "21.md", kind: "explicit" as const, label: "2",
+    };
+    const third = { ...second, id: "third", fromPath: "6.md", label: "long label" };
+    const layout = layoutLocalBranchModel({
+      ...model, strands: [model.strands[0]!, departure], relationships: [second, third],
+    }, { strandExtent: 840, placement: "left" });
+    const digits = [layout.labels.get(connection)!, layout.labels.get(second)!];
+    const [near, far] = digits.sort((a, b) => b.x - a.x);
+    const wide = layout.labels.get(third)!;
+    assert.ok(near && far && wide.width > near.width);
+    assert.equal(near.x, wide.x);
+    assert.ok(Math.abs(near.y - far.y) < 1e-9);
+    const right = layout.strands[0]!.items[0]!.x;
+    const left = layout.strands[1]!.items[0]!.x;
+    assert.ok(Math.abs(right - (wide.x + wide.width / 2) - 34) < 1e-9);
+    assert.ok(Math.abs((wide.x - wide.width / 2) - (far.x + far.width / 2) - 6) < 1e-9);
+    assert.ok(Math.abs(far.x - far.width / 2 - left - 34) < 1e-9);
+  });
 
   test("keeps a promoted current strand aligned with its higher source", () => {
     const higherNodes = Array.from({ length: 9 }, (_, index) => node(index));

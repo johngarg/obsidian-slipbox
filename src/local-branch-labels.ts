@@ -85,9 +85,8 @@ export function spaceBranchLabels(
     }
     return [strand.id, { row, positions }];
   }));
-  // Reserve the same rectangle for collision checks even when the name is short.
+  // Labels stay upright. Along a vertical strand only their height matters.
   const labelWidth = left ? COLUMN_LABEL_WIDTH : ROW_LABEL_WIDTH;
-  const thickness = left ? labelWidth : LABEL_HEIGHT;
   const half = (left ? LABEL_HEIGHT : labelWidth) / 2;
   const pending = edges.flatMap(({ edge, fromId, toId }) => {
     const from = rows.get(fromId);
@@ -104,16 +103,18 @@ export function spaceBranchLabels(
     // Keep a return link on the first strand outside its outgoing branches.
     return [{ edge, label, x, start, end, row: Math.max(from.row, to.row) }];
   });
-  type Lane = { end: number; items: typeof pending };
+  type Lane = { end: number; thickness: number; items: typeof pending };
   const lanes = strands.map((): Lane[] => []);
   for (const item of pending.sort((a, b) => a.start - b.start)) {
     const band = lanes[item.row]!;
     let lane = band.find((candidate) => candidate.end + LABEL_GAP <= item.start);
     if (!lane) {
-      lane = { end: 0, items: [] };
+      lane = { end: 0, thickness: 0, items: [] };
       band.push(lane);
     }
     lane.end = item.end;
+    // A column only needs room for its widest visible label.
+    lane.thickness = Math.max(lane.thickness, left ? item.label.width : LABEL_HEIGHT);
     lane.items.push(item);
   }
 
@@ -124,8 +125,8 @@ export function spaceBranchLabels(
       const previous = strands[index - 1];
       // The toolbar occupies the top of a below-card diagram.
       let y = previous ? previous.y + extra + STRAND_CLEARANCE : left ? 6 : 26;
-      for (const lane of band) {
-        for (const { edge, label, x } of lane.items) {
+      for (const { thickness, items } of band) {
+        for (const { edge, label, x } of items) {
           labels.set(edge, { ...label, x, y: y + thickness / 2 });
         }
         y += thickness + LABEL_GAP;

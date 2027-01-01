@@ -50,6 +50,11 @@ initial public beta.
 - If the affected piles change during either confirmation, Slipbox cancels
   the action so you can review the changes.
 
+### Fixed
+
+- When Branch View is on the left, branches with short labels such as `1`
+  and `2` sit closer together. Each column leaves room for its widest label.
+
 ## [0.16.1] - 2026-12-23
 
 ### Fixed

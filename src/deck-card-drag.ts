@@ -1,9 +1,7 @@
 import type { CardIndex, FiledCard } from "./card-index.js";
 import {
   deckCardDropTarget,
-  pileRowAtPoint,
   resolveDeckCardDrop,
-  resolvePileRowDrop,
   type ResolvedDeckCardDrop,
 } from "./desk-drop.js";
 import type { DeskService } from "./desk-service.js";
@@ -12,7 +10,7 @@ import {
   cardPosition,
 } from "./desk-state.js";
 import { findDeskCard } from "./dom.js";
-import { PileRowDropCue } from "./pile-row-drop.js";
+import { dropOnPileList, pileListAtPoint, PileListDropCue } from "./pile-list-drop.js";
 import {
   beginPointerActionAfterGate,
   beginThresholdPointerDrag,
@@ -46,7 +44,7 @@ const DECK_CARD_CLICK_SUPPRESSION_MS = 400;
 /** Own header pointer sessions and drop presentation independently of Deck navigation. */
 export class DeckCardDragController {
   private readonly bindings = new Map<HTMLElement, () => void>();
-  private readonly rowCue = new PileRowDropCue();
+  private readonly listCue = new PileListDropCue();
   private suppressedUntil = 0;
   private generation = 0;
   private disposed = false;
@@ -190,9 +188,9 @@ export class DeckCardDragController {
       return null;
     }
     const elements = this.elementsBelow(x, y, dragged);
-    const rowPileId = pileRowAtPoint(elements)?.dataset.pileId;
-    if (rowPileId !== undefined) {
-      return resolvePileRowDrop(state, card.path, rowPileId);
+    const list = pileListAtPoint(elements);
+    if (list !== null) {
+      return dropOnPileList(list, x, y, state, card.path);
     }
     // On the Desk itself, a card is moved by dragging it from its pile.
     if (cardPosition(state, card.path) !== null) {
@@ -248,7 +246,7 @@ export class DeckCardDragController {
     const state = this.environment.desk.snapshot;
     const stage = this.environment.stage();
     if (stage !== null) {
-      this.rowCue.update(
+      this.listCue.update(
         stage,
         this.environment.label(path),
         { x, y, elements },
@@ -266,7 +264,7 @@ export class DeckCardDragController {
 
   private clearDropCues(): void {
     this.clearPileCues();
-    this.rowCue.clear();
+    this.listCue.clear();
   }
 
   private clearPileCues(): void {

@@ -576,14 +576,32 @@ test('a pile on a Desk that is not laid out yet is shown once it is', async t =>
   assert.equal(s.view.pendingPileId, null);
 });
 
-/** Sidebar rows beside the 1200 px wide Desk, and the pointer over one of them. */
-function sidebar(s) {
-  const rows = new Map(s.p.deskService.snapshot.piles.map(({ id }) => {
-    const row = s.window.document.body.createDiv({ cls: 'slipbox-piles-item' }).createEl('button', { cls: 'slipbox-piles-row', attr: { 'data-pile-id': id } });
+/**
+ * The sidebar list beside the 1200 px wide Desk, and the pointer over part of it.
+ * Each pile fills the height of the list, and `over` brings one under the pointer.
+ */
+function sidebar(s, listed = {}) {
+  const { document, DOMRect } = s.window, list = document.body.createDiv({ cls: 'slipbox-piles-list' });
+  const rect = (el, measure) => { el.getBoundingClientRect = () => { const [top, height] = measure(); return new DOMRect(1200, top, 300, height); }; };
+  let shown = 0;
+  rect(list, () => [0, 800]);
+  const rows = new Map(s.p.deskService.snapshot.piles.map(({ id }, index) => {
+    const item = list.createDiv({ cls: 'slipbox-piles-item' }), top = () => (index - shown) * 800, paths = listed[id] ?? [];
+    const row = item.createEl('button', { cls: 'slipbox-piles-row', attr: { 'data-pile-id': id } });
+    // A row of 100 px and cards of 50 px, or a row as high as the list.
+    rect(item, () => [top(), 800]);
+    rect(row, () => [top(), paths.length === 0 ? 800 : 100]);
+    paths.forEach((path, place) => rect(item.createEl('button', { cls: 'slipbox-piles-card', attr: { 'data-pile-id': id, 'data-card-path': path } }), () => [top() + 100 + 50 * place, 50]));
     return [id, row];
   }));
-  const label = () => s.window.document.querySelector('.slipbox-drag-label');
-  return { rows, label, over: (...elements) => { s.window.document.elementsFromPoint = () => elements; } };
+  const label = () => document.querySelector('.slipbox-drag-label');
+  const marks = () => [...list.querySelectorAll('.is-insert-before, .is-insert-after, .is-card-drop-target')].map(el =>
+    `${el.classList.contains('is-insert-before') ? 'before' : el.classList.contains('is-insert-after') ? 'after' : 'on'} ${el.dataset.cardPath ?? el.dataset.pileId}`).join();
+  return { list, rows, label, marks, over: (...elements) => {
+    const index = [...rows.values()].indexOf(elements[0]);
+    if (index >= 0) shown = index;
+    document.elementsFromPoint = () => elements;
+  } };
 }
 function deckCard(s, path) {
   const card = s.view.stageEl.createDiv({ cls: 'slipbox-card' }), header = card.createDiv({ cls: 'slipbox-card-address-row' });
@@ -782,4 +800,75 @@ test('focus follows a card that is moved to another pile outside the Desk', asyn
   // A card that leaves the Desk still hands focus to the Deck.
   await arrange([], ['B.md'], []);
   assert.equal(focus()[0], 'deck');
+});
+
+test('a Deck card can be dropped at a spot in a list, in any pile', async t => {
+  const s = await subject(t), desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: [['p0', ['A.md']], ['p1', ['B.md']]].map(([id, paths]) => ({ id, name: id, position: { x: 0, y: 0 }, cards: paths.map(cardRef => ({ cardRef, kind: 'filed' })) })) });
+  const drop = async (path, id, y, listed) => {
+    const side = sidebar(s, listed), { header } = deckCard(s, path);
+    side.over(side.rows.get(id));
+    s.pointer(header, 'pointerdown', 600, 400);
+    await tick();
+    s.pointer(header, 'pointermove', 1300, y);
+    const marked = side.marks();
+    assert.ok(side.label());
+    s.pointer(header, 'pointerup', 1300, y);
+    await tick();
+    assert.equal(side.marks(), '');
+    assert.equal(side.label(), null);
+    side.list.remove();
+    return marked;
+  };
+  // Cards lie from 100 px down. This one is new to the Desk, and the pile is closed.
+  assert.equal(await drop('C.md', 'p1', 110, { p1: ['B.md'] }), 'before B.md');
+  assert.deepEqual(refs(s), [['A.md'], ['C.md', 'B.md']]);
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'C.md', pileId: 'p1' });
+  // From another pile, and within its own.
+  assert.equal(await drop('A.md', 'p1', 160, { p1: ['C.md', 'B.md'] }), 'before B.md');
+  assert.deepEqual(refs(s), [[], ['C.md', 'A.md', 'B.md']]);
+  assert.equal(await drop('C.md', 'p1', 240, { p1: ['C.md', 'A.md', 'B.md'] }), 'after B.md');
+  assert.deepEqual(refs(s), [[], ['A.md', 'B.md', 'C.md']]);
+  // Where it already is, nothing is marked and nothing changes.
+  const { snapshot } = desk;
+  assert.equal(await drop('B.md', 'p1', 160, { p1: ['A.md', 'B.md', 'C.md'] }), '');
+  assert.equal(desk.snapshot, snapshot);
+});
+
+test('a card from an open pile can be dropped at a spot in a list', async t => {
+  const s = await subject(t, { expanded: true }), side = sidebar(s, { p1: ['B.md'] }), desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const card = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+  s.pointer(card, 'pointerdown', 300, 300);
+  await tick();
+  side.over(side.rows.get('p1'));
+  s.pointer(card, 'pointermove', 1300, 110);
+  assert.equal(side.marks(), 'before B.md');
+  // The line goes as soon as the pointer leaves the list.
+  side.over(s.view.stageEl);
+  s.pointer(card, 'pointermove', 700, 110);
+  assert.equal(side.marks(), '');
+  side.over(side.rows.get('p1'));
+  s.pointer(card, 'pointermove', 1300, 110);
+  s.pointer(card, 'pointerup', 1300, 110);
+  await tick();
+  assert.deepEqual(refs(s), [['A.md'], ['C.md', 'B.md']]);
+  assert.equal(s.view.focusedPileId, 'p1');
+});
+
+test('a list scrolls under a card from the Desk that is held at its edge, until it leaves', async t => {
+  const s = await subject(t), side = sidebar(s), { header } = deckCard(s, 'C.md'), wait = ms => new Promise(resolve => s.window.setTimeout(resolve, ms));
+  side.over(side.rows.get('p1'));
+  s.pointer(header, 'pointerdown', 600, 400);
+  await tick();
+  s.pointer(header, 'pointermove', 1300, 790);
+  await wait(80);
+  assert.ok(side.list.scrollTop >= 12, String(side.list.scrollTop));
+  side.over(s.view.stageEl);
+  s.pointer(header, 'pointermove', 700, 790);
+  const scrolled = side.list.scrollTop;
+  await wait(50);
+  assert.equal(side.list.scrollTop, scrolled);
+  s.pointer(header, 'pointercancel', 700, 790);
 });

@@ -300,8 +300,9 @@ export function moveCardBetweenPiles(
 
 /**
  * Put a card directly before or after another card of a pile, which can be the
- * pile it is already in. The neighbour can be a missing card, because those keep
- * their places in the order.
+ * pile it is already in. A card that is not on the Desk is a filed one from the
+ * Deck. The neighbour can be a missing card, because those keep their places in
+ * the order.
  */
 export function placeCardBeside(
   state: DeskState,
@@ -312,10 +313,10 @@ export function placeCardBeside(
 ): DeskState {
   const source = cardPosition(state, cardRef);
   const card = source === null
-    ? undefined
+    ? { cardRef, kind: "filed" as const }
     : state.piles[source.pileIndex]?.cards[source.cardIndex];
   const target = state.piles.find((pile) => pile.id === pileId);
-  if (source === null || card === undefined || target === undefined) {
+  if (cardRef === "" || card === undefined || target === undefined) {
     return state;
   }
   const order = pileSequence(target);
@@ -330,8 +331,9 @@ export function placeCardBeside(
   }
   const missing = missingRefs([target]);
   return replacePile(
-    source.pileId === pileId ? state : removeCard(state, cardRef),
-    arrangePile(target, next, (candidate) => missing.has(candidate.cardRef)),
+    source === null || source.pileId === pileId ? state : removeCard(state, cardRef),
+    arrangePile(target, next, (candidate) =>
+      candidate !== card && missing.has(candidate.cardRef)),
   );
 }
 

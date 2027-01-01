@@ -35,11 +35,11 @@ The Deck is the canonical sequence, while the Desk is a working area beside it. 
 
 Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it or to add a **New card in this pile**, or right-click empty space to add a named pile. The pile of unfiled cards is labelled “Unfiled”; change this with **Unfiled pile label** in the settings. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
 
-To see every pile at once, use the Piles button at the top of the Slipbox Desk tab or the command **Open piles sidebar**. Click a row to go to that pile. Drop a card on a row, or on its listed cards, to add it to the end of that pile; a card already in another pile moves. Right-click a row for the pile's menu, and use **+** to add a named pile.
+To see every pile at once, use the Piles button at the top of the Slipbox Desk tab or the command **Open piles sidebar**. Click a row to go to that pile. Drop a card on a row to add it to the end of that pile; a card already in another pile moves. Right-click a row for the pile's menu, and use **+** to add a named pile.
 
 Click the arrow beside a pile to list its cards in order. This leaves the Desk as it is, and several piles can be listed at once. Click a card to open its pile on the Desk and select that card. Right-click a card for the same menu as on a card in an open pile. A greyed-out card is one whose note was not found.
 
-Drag a listed card to another place in its list, or into the list of another pile. A line shows where it will go. Dropping it on a pile's row adds it to the end of that pile, which also works for a pile whose cards are not listed. Press `Esc` to cancel.
+Drag a listed card to another place in its list, or into the list of another pile. You can also drop a card from the Deck or from an open pile between listed cards. A line shows where it will go. Dropping it on a pile's row adds it to the end of that pile, which also works for a pile whose cards are not listed. Press `Esc` to cancel.
 
 With the keyboard, `↑` and `↓` move through piles and listed cards, `→` lists a pile's cards, `←` hides them, and `Enter` goes to the pile or card.
 

@@ -294,7 +294,7 @@ describe("working piles", () => {
     // Where it already is, beside itself, and beside or in something that is gone.
     for (const [card, pile, neighbour, side] of [
       ["A", "pile-1", "B", "before"], ["B", "pile-1", "A", "after"], ["B", "pile-1", "B", "after"],
-      ["A", "pile-2", "B", "after"], ["A", "gone", "B", "after"], ["X", "pile-1", "B", "after"],
+      ["A", "pile-2", "B", "after"], ["A", "gone", "B", "after"], ["X", "pile-1", "D", "after"],
     ] as const) {
       assert.equal(place(card, pile, neighbour, side), start, `${card} ${side} ${neighbour} in ${pile}`);
     }

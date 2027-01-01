@@ -7,13 +7,12 @@ import { setCardTooltip } from "./card-tooltip.js";
 import type { DeskCanvasService } from "./desk-canvas-service.js";
 import { addDeskCardMenuItems, type DeskCardMenuEnvironment } from "./desk-card-menu.js";
 import type { DeskService } from "./desk-service.js";
-import { resolvePileRowDrop } from "./desk-drop.js";
-import { movePileBeside, placeCardBeside, type DeskState } from "./desk-state.js";
+import { resolvePileListDrop } from "./desk-drop.js";
+import { movePileBeside, type DeskState } from "./desk-state.js";
 import { DragLabel } from "./drag-label.js";
 import { promptForText } from "./modals.js";
 import {
   adjacentPileRow,
-  pileCardDropTarget,
   pileRowDropTarget,
   pileRows,
   type PileCardDrop,
@@ -21,6 +20,7 @@ import {
   type PileRow,
   type PileRowNeighbour,
 } from "./pile-list.js";
+import { PileListScroller, pileListDropAt, showPileListDrop } from "./pile-list-drop.js";
 import { addPileMenuItems } from "./pile-menu.js";
 import { beginThresholdPointerDrag } from "./pointer-drag.js";
 import type { SlipboxAction, SlipboxSettings } from "./settings.js";
@@ -31,9 +31,6 @@ export const PILES_VIEW_TYPE = "slipbox-piles";
 const ENTRY_SELECTOR = ".slipbox-piles-row, .slipbox-piles-card";
 const ROW_DRAG_THRESHOLD_PX = 5;
 const ROW_CLICK_SUPPRESSION_MS = 400;
-const LIST_SCROLL_EDGE_PX = 28;
-const LIST_SCROLL_STEP_PX = 6;
-const LIST_SCROLL_INTERVAL_MS = 16;
 
 export interface PilesViewHost {
   readonly settings: SlipboxSettings;
@@ -497,25 +494,33 @@ export class PilesView extends ItemView {
     const { deskService } = this.plugin;
     const label = new DragLabel();
     let target: PileCardDrop | null = null;
+    // The card can leave the Desk during the drag, for example when its note goes.
+    const place = (drop: PileCardDrop): DeskState | undefined =>
+      deskService.contains(path)
+        ? resolvePileListDrop(deskService.snapshot, path, drop)?.state
+        : undefined;
+    const show = (drop: PileCardDrop | null): void => {
+      if (this.listEl !== null) showPileListDrop(this.listEl, drop);
+    };
     this.beginDrag(event, element, {
       move: ({ clientX, clientY }) => {
-        target = this.cardTargetAt(clientX, clientY);
+        target = this.listEl === null ? null : pileListDropAt(this.listEl, clientX, clientY);
         // Mark nothing where the card already is.
-        if (target !== null && placeCard(deskService.snapshot, path, target) === deskService.snapshot) {
-          target = null;
-        }
-        this.showCardTarget(target);
+        if (target !== null && place(target) === undefined) target = null;
+        show(target);
         label.show(element.doc, text, clientX, clientY);
       },
       drop: () => {
         const dropped = target;
         if (dropped !== null) {
-          void this.plugin.runAfterDeskEditing("piles-move-card", () =>
-            deskService.replace(placeCard(deskService.snapshot, path, dropped)));
+          void this.plugin.runAfterDeskEditing("piles-move-card", async () => {
+            const next = place(dropped);
+            if (next !== undefined) await deskService.replace(next);
+          });
         }
       },
       clear: () => {
-        this.showCardTarget(null);
+        show(null);
         label.remove();
       },
     });
@@ -532,8 +537,7 @@ export class PilesView extends ItemView {
     }
     this.cancelDrag?.();
     const ownerWindow = element.win;
-    let pointer = event;
-    let scrolling: number | null = null;
+    const scroller = new PileListScroller();
     const cancelOnEscape = (key: KeyboardEvent): void => {
       if (key.key === "Escape") {
         key.preventDefault();
@@ -544,9 +548,7 @@ export class PilesView extends ItemView {
     const finish = (): void => {
       this.cancelDrag = null;
       ownerWindow.removeEventListener("keydown", cancelOnEscape, true);
-      if (scrolling !== null) {
-        ownerWindow.clearInterval(scrolling);
-      }
+      scroller.stop();
       if (this.dragging) {
         this.dragging = false;
         this.suppressClickUntil = ownerWindow.performance.now() +
@@ -565,13 +567,12 @@ export class PilesView extends ItemView {
         this.dragging = true;
         element.addClass("is-dragging");
         ownerWindow.addEventListener("keydown", cancelOnEscape, true);
-        scrolling = ownerWindow.setInterval(() => {
-          if (this.scrollNearEdge(pointer)) drag.move(pointer);
-        }, LIST_SCROLL_INTERVAL_MS);
       },
       onDragMove: (move) => {
-        pointer = move;
         drag.move(move);
+        if (this.listEl !== null) {
+          scroller.follow(this.listEl, move.clientX, move.clientY, () => drag.move(move));
+        }
       },
       onDrop: (release) => {
         // The last movement can lie elsewhere, so aim where the button came up.
@@ -586,48 +587,6 @@ export class PilesView extends ItemView {
         this.refresh();
       },
     });
-  }
-
-  /** Outside the list, or below its last pile, a drop does nothing. */
-  private cardTargetAt(x: number, y: number): PileCardDrop | null {
-    const bounds = this.listEl?.getBoundingClientRect();
-    if (bounds === undefined || x < bounds.left || x > bounds.right ||
-      y < bounds.top || y > bounds.bottom) {
-      return null;
-    }
-    return pileCardDropTarget(y, this.rowElements.flatMap((row) => {
-      const id = row.dataset.pileId;
-      const item = row.parentElement;
-      if (id === undefined || item === null) return [];
-      const { top, bottom } = item.getBoundingClientRect();
-      const cards = Array.from(item.querySelectorAll<HTMLElement>(".slipbox-piles-card"));
-      return [{
-        id,
-        top,
-        bottom,
-        rowBottom: row.getBoundingClientRect().bottom,
-        cards: cards.flatMap((card) => {
-          const path = card.dataset.cardPath;
-          const rect = card.getBoundingClientRect();
-          return path === undefined ? [] : [{ path, middle: rect.top + rect.height / 2 }];
-        }),
-      }];
-    }));
-  }
-
-  private showCardTarget(target: PileCardDrop | null): void {
-    for (const element of this.entryElements) {
-      const { pileId, cardPath } = element.dataset;
-      const side = cardPath !== undefined && cardPath === target?.beside?.path
-        ? target.beside.side
-        : undefined;
-      element.toggleClass("is-insert-before", side === "before");
-      element.toggleClass("is-insert-after", side === "after");
-      element.toggleClass(
-        "is-card-drop-target",
-        cardPath === undefined && target?.beside === undefined && pileId === target?.pileId,
-      );
-    }
   }
 
   /** Outside the pane a drop does nothing, so a row can be put back. */
@@ -652,25 +611,6 @@ export class PilesView extends ItemView {
       element.parentElement?.toggleClass("is-insert-before", side === "before");
       element.parentElement?.toggleClass("is-insert-after", side === "after");
     }
-  }
-
-  /** Returns whether the list moved. */
-  private scrollNearEdge({ clientX, clientY }: PointerEvent): boolean {
-    const list = this.listEl;
-    if (list === null) {
-      return false;
-    }
-    const bounds = list.getBoundingClientRect();
-    if (clientX < bounds.left || clientX > bounds.right) {
-      return false;
-    }
-    const before = list.scrollTop;
-    if (clientY < bounds.top + LIST_SCROLL_EDGE_PX) {
-      list.scrollTop -= LIST_SCROLL_STEP_PX;
-    } else if (clientY > bounds.bottom - LIST_SCROLL_EDGE_PX) {
-      list.scrollTop += LIST_SCROLL_STEP_PX;
-    }
-    return list.scrollTop !== before;
   }
 
   /** Up and Down move through piles and listed cards; Right and Left list and hide cards. */
@@ -709,11 +649,4 @@ export class PilesView extends ItemView {
     }
     event.preventDefault();
   }
-}
-
-/** Returns the same state when the card is already there, or its target is gone. */
-function placeCard(state: DeskState, path: string, { pileId, beside }: PileCardDrop): DeskState {
-  return beside === undefined
-    ? resolvePileRowDrop(state, path, pileId)?.state ?? state
-    : placeCardBeside(state, path, pileId, beside.path, beside.side);
 }

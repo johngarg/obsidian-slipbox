@@ -3,11 +3,13 @@ import {
   cardPosition,
   moveCardBetweenPiles,
   pileTopCard,
+  placeCardBeside,
   placeFiledCardAtPosition,
   type DeskPile,
   type DeskPilePosition,
   type DeskState,
 } from "./desk-state.js";
+import type { PileCardDrop } from "./pile-list.js";
 
 export interface DeskDropBounds {
   readonly left: number;
@@ -166,40 +168,35 @@ export function resolveDeckCardDrop(
     };
 }
 
-/** The row of the pile beneath the pointer in the Piles sidebar, or of its listed cards. */
-export function pileRowAtPoint(
-  elements: readonly Element[],
-): HTMLElement | null {
-  return elements[0]?.closest(".slipbox-piles-item")
-    ?.querySelector<HTMLElement>(".slipbox-piles-row") ?? null;
-}
-
 /**
- * Put a card at the end of the pile whose sidebar row it was dropped on. A card
- * from another pile moves there; a card already in the pile stays where it is.
+ * Place a card that was dropped on the list of the Piles sidebar: beside a
+ * listed card, or at the end of the pile whose row it was dropped on. A card
+ * from another pile moves. Returns null when nothing would change.
  */
-export function resolvePileRowDrop(
+export function resolvePileListDrop(
   state: DeskState,
   cardRef: string,
-  pileId: string,
+  { pileId, beside }: PileCardDrop,
 ): ResolvedDeckCardDrop | null {
   const source = cardPosition(state, cardRef);
-  if (source === null) {
-    return resolveDeckCardDrop(state, cardRef, { kind: "pile", pileId });
-  }
-  const pile = state.piles.find((candidate) => candidate.id === pileId);
-  if (pile === undefined || source.pileId === pileId) {
-    return null;
-  }
-  return {
-    state: moveCardBetweenPiles(state, cardRef, pileId),
-    focusPath: deckCardPileDropFocusPath(
-      pile,
-      cardRef,
-      state.expandedPileIds.includes(pileId),
-    ),
-    pileId,
-  };
+  const next = beside !== undefined
+    ? placeCardBeside(state, cardRef, pileId, beside.path, beside.side)
+    : source === null
+      ? addUniqueCardToPile(state, pileId, { cardRef, kind: "filed" })
+      // A card keeps its place when it is dropped on its own pile's row.
+      : source.pileId === pileId ? state : moveCardBetweenPiles(state, cardRef, pileId);
+  const pile = next.piles.find((candidate) => candidate.id === pileId);
+  return next === state || pile === undefined
+    ? null
+    : {
+      state: next,
+      focusPath: deckCardPileDropFocusPath(
+        pile,
+        cardRef,
+        state.expandedPileIds.includes(pileId),
+      ),
+      pileId,
+    };
 }
 
 /**

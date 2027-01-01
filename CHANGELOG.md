@@ -29,7 +29,8 @@ initial public beta.
   **Open piles sidebar**.
 - The arrow beside a pile in the sidebar lists its cards. Click a card to open
   its pile on the Desk and select it, or right-click it for the card's menu.
-  Drag cards to reorder a pile or to move them between piles.
+  Drag cards to reorder a pile or to move them between piles, or drop a card from
+  the Deck or the Desk at the place you want in a list.
 
 ### Changed
 

@@ -22,9 +22,7 @@ import {
   cardDropTargetPile,
   coveredDeskDragTarget,
   pileHeaderPositionAtWorkspacePoint,
-  pileRowAtPoint,
   pilePositionAtWorkspacePoint,
-  resolvePileRowDrop,
 } from "./desk-drop.js";
 import {
   addDeskCardActionItems,
@@ -60,7 +58,7 @@ import {
 } from "./filing-editor.js";
 import type { FilingSessionSnapshot } from "./filing-session.js";
 import { promptForConfirmation, promptForText } from "./modals.js";
-import { PileRowDropCue } from "./pile-row-drop.js";
+import { dropOnPileList, pileListAtPoint, PileListDropCue } from "./pile-list-drop.js";
 import { addPileMenuItems } from "./pile-menu.js";
 import {
   beginPointerActionAfterGate,
@@ -121,7 +119,7 @@ export class DeskRenderer {
   private workspaceEl: HTMLElement | null = null;
   private renderedState: DeskState | null = null;
   private headerObserver: IntersectionObserver | null = null;
-  private readonly rowCue = new PileRowDropCue();
+  private readonly listCue = new PileListDropCue();
   private readonly nearbyHeaders = new Set<string>();
   private priorityHeader: string | null = null;
   private readonly cardHeaderButtonControllers = new Map<string, CardHeaderButtonController>();
@@ -181,7 +179,7 @@ export class DeskRenderer {
   clear(): void {
     this.headerObserver?.disconnect();
     this.headerObserver = null;
-    this.rowCue.clear();
+    this.listCue.clear();
     this.nearbyHeaders.clear();
     this.priorityHeader = null;
     this.renderedState = null;
@@ -1189,16 +1187,15 @@ export class DeskRenderer {
           },
           onDrop: (upEvent) => {
             this.suppressClickUntil = upEvent.win.performance.now() + 400;
-            const rowPileId = pileRowAtPoint(this.elementsBelowPoint(
-              upEvent.clientX,
-              upEvent.clientY,
-              element,
-            ))?.dataset.pileId;
-            if (rowPileId !== undefined) {
-              const result = resolvePileRowDrop(
+            const { clientX: x, clientY: y } = upEvent;
+            const list = pileListAtPoint(this.elementsBelowPoint(x, y, element));
+            if (list !== null) {
+              const result = dropOnPileList(
+                list,
+                x,
+                y,
                 this.plugin.deskService.snapshot,
                 card.cardRef,
-                rowPileId,
               );
               this.clearDropCues();
               if (result !== null) {
@@ -1421,7 +1418,7 @@ export class DeskRenderer {
       dragged,
     );
     if (this.workspaceEl !== null) {
-      this.rowCue.update(
+      this.listCue.update(
         this.workspaceEl,
         this.cardLabel(cardRef),
         { x: event.clientX, y: event.clientY, elements },
@@ -1534,7 +1531,7 @@ export class DeskRenderer {
 
   private clearDropCues(except?: HTMLElement): void {
     this.clearPileCues(except);
-    this.rowCue.clear();
+    this.listCue.clear();
   }
 
   private clearPileCues(except?: HTMLElement): void {

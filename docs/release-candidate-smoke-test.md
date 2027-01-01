@@ -94,8 +94,10 @@ test. Record unexpected warnings or errors under Findings.
   with no Slipbox Desk tab open.
 - [ ] Right-click a listed card and compare the menu with the one on a card in an open
   pile. **View**, **Edit card**, **File card** and **Show in Deck** bring the Desk to
-  the front; the other actions leave it where it is. Drop a Deck card on a listed
-  card and confirm it joins the end of that pile.
+  the front; the other actions leave it where it is.
+- [ ] Drop a Deck card, a Deck card already in a pile, and a card from an open pile
+  between listed cards. Each lands at the line, and the list scrolls while a card
+  is held at its edge.
 - [ ] Drag listed cards within a pile, into another list, and onto the row of a pile
   whose cards are not listed. Each lands at the line or at the end of the marked
   pile, and the Desk shows the same order. Escape and dropping outside the list

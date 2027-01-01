@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { pileRowAtPoint, resolvePileRowDrop } from "../src/desk-drop.js";
+import { resolvePileListDrop } from "../src/desk-drop.js";
 import type { DeskPile, DeskState } from "../src/desk-state.js";
 import { movePileBeside } from "../src/desk-state.js";
+import { pileListAtPoint } from "../src/pile-list-drop.js";
 import { adjacentPileRow, pileCardDropTarget, pileRowDropTarget, pileRows } from "../src/pile-list.js";
 import { panToRevealPile } from "../src/workspace-layout.js";
 
@@ -140,33 +141,53 @@ describe("pileCardDropTarget", () => {
   });
 });
 
-describe("resolvePileRowDrop", () => {
+describe("resolvePileListDrop", () => {
   const state = desk([pile("a", ["A", "B"]), pile("b", ["C"], { name: "Draft" })]);
+  const cards = (next: DeskState | undefined) => next?.piles.map((p) => p.cards.map((c) => c.cardRef));
 
   test("adds a new card and moves one from another pile to the end", () => {
-    const added = resolvePileRowDrop(state, "N", "a");
-    assert.deepEqual(added?.state.piles[0]?.cards.map((c) => c.cardRef), ["A", "B", "N"]);
+    const added = resolvePileListDrop(state, "N", { pileId: "a" });
+    assert.deepEqual(cards(added?.state), [["A", "B", "N"], ["C"]]);
     // The pile is closed, so focus stays on the card it shows.
     assert.equal(added?.focusPath, "A");
-    const moved = resolvePileRowDrop(state, "A", "b");
-    assert.deepEqual(moved?.state.piles.map((p) => p.cards.map((c) => c.cardRef)), [["B"], ["C", "A"]]);
-    const open = resolvePileRowDrop({ ...state, expandedPileIds: ["b"] }, "A", "b");
+    const moved = resolvePileListDrop(state, "A", { pileId: "b" });
+    assert.deepEqual(cards(moved?.state), [["B"], ["C", "A"]]);
+    const open = resolvePileListDrop({ ...state, expandedPileIds: ["b"] }, "A", { pileId: "b" });
     assert.equal(open?.focusPath, "A");
   });
 
-  test("does nothing for the card's own pile or one that is gone", () => {
-    assert.equal(resolvePileRowDrop(state, "A", "a"), null);
-    assert.equal(resolvePileRowDrop(state, "A", "gone"), null);
-    assert.equal(resolvePileRowDrop(state, "N", "gone"), null);
+  test("puts a new card, or one from any pile, beside a listed card", () => {
+    const beside = (path: string, side: "before" | "after") => ({ beside: { path, side } });
+    const first = resolvePileListDrop(state, "N", { pileId: "a", ...beside("A", "before") });
+    assert.deepEqual(cards(first?.state), [["N", "A", "B"], ["C"]]);
+    assert.deepEqual(first?.state.piles[0]?.cards[0], card("N"));
+    // The new card is now the one that the closed pile shows.
+    assert.equal(first?.focusPath, "N");
+    const middle = resolvePileListDrop(state, "N", { pileId: "a", ...beside("A", "after") });
+    assert.deepEqual(cards(middle?.state), [["A", "N", "B"], ["C"]]);
+    assert.equal(middle?.focusPath, "A");
+    assert.deepEqual(cards(resolvePileListDrop(state, "C", { pileId: "a", ...beside("B", "before") })?.state), [["A", "C", "B"], []]);
+    assert.deepEqual(cards(resolvePileListDrop(state, "B", { pileId: "a", ...beside("A", "before") })?.state), [["B", "A"], ["C"]]);
+    // A card whose note has just returned is no longer kept as missing.
+    const waiting = desk([pile("a", ["A"], { missing: [{ card: card("N"), after: "A" }] })]);
+    const back = resolvePileListDrop(waiting, "N", { pileId: "a", ...beside("A", "before") });
+    assert.deepEqual(back?.state.piles, [pile("a", ["N", "A"])]);
+  });
+
+  test("does nothing for the card's own row, its present place or a pile that is gone", () => {
+    for (const [path, pileId, neighbour] of [["A", "a"], ["A", "gone"], ["N", "gone"], ["A", "a", "B"], ["N", "gone", "B"]] as const) {
+      const beside = neighbour === undefined ? {} : { beside: { path: neighbour, side: "before" as const } };
+      assert.equal(resolvePileListDrop(state, path, { pileId, ...beside }), null);
+    }
   });
 
   test("only the topmost element can be the target", () => {
-    const row = {} as HTMLElement;
-    const inPile = { closest: () => ({ querySelector: () => row }) } as unknown as Element;
+    const list = {} as HTMLElement;
+    const inList = { closest: () => list } as unknown as Element;
     const cover = { closest: () => null } as unknown as Element;
-    assert.equal(pileRowAtPoint([inPile]), row);
-    assert.equal(pileRowAtPoint([cover, inPile]), null);
-    assert.equal(pileRowAtPoint([]), null);
+    assert.equal(pileListAtPoint([inList]), list);
+    assert.equal(pileListAtPoint([cover, inList]), null);
+    assert.equal(pileListAtPoint([]), null);
   });
 });
 

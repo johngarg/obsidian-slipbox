@@ -1178,7 +1178,7 @@ export class DeskRenderer {
       event,
       (action) => this.actions.runAfterEditing("desk-card-drag", action),
       () => {
-        beginThresholdPointerDrag({
+        const cancel = beginThresholdPointerDrag({
           captureTarget: element,
           pointerId,
           startX,
@@ -1189,11 +1189,21 @@ export class DeskRenderer {
             this.rootEl?.addClass("is-dragging-item");
           },
           onDragMove: (moveEvent, dx, dy) => {
+            if (!element.isConnected) {
+              cancel();
+              return;
+            }
             element.style.translate = `${dx}px ${dy}px`;
             this.updateCardDropCues(moveEvent, pile.id, element, card.cardRef);
           },
           onDrop: (upEvent) => {
             this.suppressClickUntil = upEvent.win.performance.now() + 400;
+            // The document can still receive pointerup after a refresh removes
+            // the card. Only a drag from the Deck may add a card to the Desk.
+            if (!element.isConnected || !this.plugin.deskService.contains(card.cardRef)) {
+              this.clearDropCues();
+              return;
+            }
             const { clientX: x, clientY: y } = upEvent;
             const list = pileListAtPoint(this.elementsBelowPoint(x, y, element));
             if (list !== null) {

@@ -303,6 +303,11 @@ test('a listed card goes to that card on the Desk, and the focused card is marke
   one.view.cardFocus = { surface: 'desk', path: 'B.md', pileId: 'a' };
   s.p.pileFocusChanged();
   assert.deepEqual(marked(), ['a', 'B.md']);
+  s.toggle('a').click();
+  assert.deepEqual(marked(), ['a']);
+  s.toggle('a').click();
+  assert.deepEqual(marked(), ['a', 'B.md']);
+  assert.ok(s.card('B.md').classList.contains('is-active'));
   one.view.cardFocus = { surface: 'desk', path: 'A.md', pileId: 'a' };
   s.p.pileFocusChanged();
   assert.deepEqual(marked(), ['a', 'A.md']);
@@ -573,4 +578,58 @@ test('a listed card dragged onto a Desk is previewed and dropped there', async t
   assert.deepEqual(log, ['one B.md -100,200', 'one clear']);
   assert.equal(s.piles(), 'ABC U D ');
   assert.equal(s.changes(), 0);
+});
+
+test('dropping a row back in its own gap keeps the Desk order across pinned Unfiled', async t => {
+  const s = await subject(t);
+  assert.equal(s.order(), 'aude');
+  assert.equal(s.listed(), 'uade');
+  // A is 80–120 in the list. Move to its lower half, still just before D.
+  const row = s.row('a');
+  s.pointer(row, 'pointerdown', 50, 90);
+  s.pointer(row, 'pointermove', 50, 110);
+  assert.ok(!s.view.listEl.querySelector('.is-insert-before, .is-insert-after'));
+  s.pointer(row, 'pointerup', 50, 110);
+  await tick();
+  assert.equal(s.listed(), 'uade');
+  assert.equal(s.order(), 'aude');
+  assert.equal(s.changes(), 0);
+});
+
+test('Deck navigation skips the sidebar and Desk focus updates only the affected entries', async t => {
+  const paths = Array.from({ length: 1000 }, (_, i) => i + '.md');
+  const s = await subject(t, [pile('a', paths)]);
+  const { view } = s.deck('one');
+  view.plugin = s.p;
+  view.viewedCardSession = { snapshot: null };
+  view.assignCardFocus({ surface: 'deck', path: 'start.md' });
+  view.deckViewport = { anchorPath: 'start.md' };
+  s.toggle('a').click();
+  const listed = s.cards('a');
+  assert.equal(listed.length, 1000);
+  const updates = t.mock.method(s.view, 'updateFocus');
+  const scans = t.mock.method(s.view.listEl, 'querySelectorAll');
+  const visits = [];
+  for (const card of listed) {
+    for (const method of ['setAttribute', 'removeAttribute']) {
+      const original = card[method].bind(card);
+      card[method] = (name, ...args) => {
+        if (name === 'aria-current') visits.push(card.dataset.cardPath);
+        return original(name, ...args);
+      };
+    }
+  }
+  for (const path of paths.slice(0, 10)) {
+    const previous = view.deckViewport.anchorPath;
+    view.deckViewport.anchorPath = path;
+    view.followViewportAnchor(previous);
+  }
+  assert.equal(updates.mock.callCount(), 0);
+  assert.deepEqual(visits, []);
+  for (const path of ['1.md', '1.md', '999.md']) {
+    view.assignCardFocus({ surface: 'desk', path, pileId: 'a' });
+  }
+  view.assignCardFocus({ surface: 'deck', path: '999.md' });
+  assert.deepEqual(visits, ['1.md', '1.md', '999.md', '999.md']);
+  assert.equal(scans.mock.callCount(), 0);
 });

@@ -124,13 +124,17 @@ export function adjacentPileRow(
 export function pileRowDropTarget(
   y: number,
   rows: readonly { readonly id: string; readonly middle: number }[],
+  draggedId: string,
 ): PileRowNeighbour | null {
-  const next = rows.find((row) => y < row.middle);
-  if (next !== undefined) {
-    return { id: next.id, side: "before" };
-  }
-  const last = rows.at(-1);
-  return last === undefined ? null : { id: last.id, side: "after" };
+  const index = rows.findIndex((row) => y < row.middle);
+  const gap = index < 0 ? rows.length : index;
+  const previous = rows[gap - 1];
+  const next = rows[gap];
+  // Both edges of the dragged row keep it in place. Translating either
+  // gap to Desk order could move the row across the pinned Unfiled pile.
+  if (previous?.id === draggedId || next?.id === draggedId) return null;
+  if (next !== undefined) return { id: next.id, side: "before" };
+  return previous === undefined ? null : { id: previous.id, side: "after" };
 }
 
 /** Where a dragged card would land: beside a listed card, or at the end of a pile. */

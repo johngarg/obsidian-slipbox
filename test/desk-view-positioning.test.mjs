@@ -11,6 +11,7 @@ const load = await bundleFixture(`
   export { DeckViewport } from './src/deck-viewport.ts';
   export { DeskRenderer } from './src/desk-view.ts';
   export { DeskService } from './src/desk-service.ts';
+  export { saveDesk } from './src/desk-storage.ts';
   export { PilesView } from './src/piles-view.ts';
   export { DEFAULT_SETTINGS } from './src/settings.ts';
 `);
@@ -944,4 +945,56 @@ test('a listed card marks nothing where it already is, or over something in fron
   await s.drop('X.md', { position: { x: 0, y: 0 } });
   assert.equal(s.desk.snapshot, snapshot);
   assert.deepEqual(s.calls, []);
+});
+
+test('a card taken off the Desk before redraw cannot be added back by a stale drag', async t => {
+  const s = await subject(t, { expanded: true });
+  const side = sidebar(s);
+  side.over(side.rows.get('p1'));
+  const card = s.pile('p0').querySelector('[data-card-ref="A.md"]');
+  s.pointer(card, 'pointerdown', 300, 300);
+  await tick();
+  s.pointer(card, 'pointermove', 1300, 300);
+  assert.equal(side.marks(), 'on p1');
+  s.p.deskService.forgetPath('A.md');
+  assert.ok(card.isConnected);
+  s.pointer(card, 'pointerup', 1300, 300);
+  await tick();
+  assert.deepEqual(refs(s), [['B.md']]);
+  assert.equal(side.marks(), '');
+  assert.equal(side.label(), null);
+});
+
+test('a note lost while dragging from the Desk to the sidebar keeps its original saved slot', async t => {
+  const s = await subject(t, { expanded: true });
+  const desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile =>
+    pile.id === 'p0' ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const side = sidebar(s);
+  side.over(side.rows.get('p1'));
+  const card = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+  s.pointer(card, 'pointerdown', 300, 300);
+  await tick();
+  s.pointer(card, 'pointermove', 1300, 300);
+  assert.equal(side.marks(), 'on p1');
+  const { filed } = s.p.index.snapshot;
+  for (const { file } of filed) file.stat = { mtime: 1 };
+  const current = filed.filter(c => c.path !== 'C.md');
+  s.p.index.snapshot = { filed: current, unfiled: [] };
+  s.p.index.fileAtPath = path => current.find(c => c.path === path)?.file;
+  s.p.index.filedByPath = path => current.find(c => c.path === path);
+  desk.reconcile(s.p.index.snapshot);
+  await s.p.refreshDeckViews('index');
+  assert.equal(desk.contains('C.md'), false);
+  assert.equal(card.isConnected, false);
+  const saved = () => plain(s.saveDesk(desk.snapshot).piles.map(p => p.cards.map(c => c.path)));
+  assert.deepEqual(saved(), [['A.md', 'C.md'], ['B.md']]);
+  // Capture ended when the card was unmounted. Release on the sidebar row.
+  s.pointer(side.rows.get('p1'), 'pointerup', 1300, 300);
+  await tick();
+  assert.equal(side.marks(), '');
+  assert.equal(side.label(), null);
+  assert.deepEqual(saved(), [['A.md', 'C.md'], ['B.md']]);
+  desk.reconcile({ filed, unfiled: [] });
+  assert.deepEqual(refs(s), [['A.md', 'C.md'], ['B.md']]);
 });

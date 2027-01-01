@@ -73,12 +73,29 @@ interface ListDrag {
   clear(): void;
 }
 
+function markActive(
+  previous: HTMLElement | undefined,
+  next: HTMLElement | undefined,
+): HTMLElement | undefined {
+  if (previous !== next) {
+    previous?.removeClass("is-active");
+    previous?.removeAttribute("aria-current");
+    next?.addClass("is-active");
+    next?.setAttribute("aria-current", "true");
+  }
+  return next;
+}
+
 /** A list of every pile on the Desk, beside the Desk itself. */
 export class PilesView extends ItemView {
   override navigation = false;
   private listEl: HTMLElement | null = null;
   private addButtonEl: HTMLElement | null = null;
   private rows: readonly PileRow[] = [];
+  private readonly rowElements = new Map<string, HTMLElement>();
+  private readonly cardElements = new Map<string, HTMLElement>();
+  private activeRow: HTMLElement | undefined;
+  private activeCard: HTMLElement | undefined;
   /** Piles whose cards are listed. This is separate from piles open on the Desk. */
   private readonly listedPileIds = new Set<string>();
   /** What the list shows, so that unrelated refreshes leave it alone. */
@@ -130,9 +147,17 @@ export class PilesView extends ItemView {
 
   override async onClose(): Promise<void> {
     this.cancelDrag?.();
+    this.forgetEntries();
     this.listEl = null;
     this.addButtonEl = null;
     this.rows = [];
+  }
+
+  private forgetEntries(): void {
+    this.rowElements.clear();
+    this.cardElements.clear();
+    this.activeRow = undefined;
+    this.activeCard = undefined;
   }
 
   private labelAddButton(): void {
@@ -174,6 +199,7 @@ export class PilesView extends ItemView {
       this.rows = rows;
       this.rendered = rendered;
       this.labelAddButton();
+      this.forgetEntries();
       list.empty();
       if (rows.length === 0) {
         list.createDiv({
@@ -187,43 +213,36 @@ export class PilesView extends ItemView {
         // Keyboard focus follows a card to another listed pile. A card that is
         // no longer listed hands it to the pile it was in.
         const cardPath = focused?.dataset.cardPath;
-        const same = Array.from(list.querySelectorAll<HTMLElement>("button"))
-          .find((button) => button.dataset.cardPath === cardPath &&
-            (cardPath !== undefined || button.dataset.pileId === focusedPileId) &&
-            button.classList[0] === focused?.classList[0]);
-        (same ?? this.rowElement(focusedPileId))?.focus({ preventScroll: true });
+        const row = this.rowElements.get(focusedPileId);
+        const same = cardPath !== undefined
+          ? this.cardElements.get(cardPath)
+          : focused?.hasClass("slipbox-piles-toggle")
+            ? row?.parentElement?.querySelector<HTMLElement>(".slipbox-piles-toggle")
+            : row;
+        (same ?? row)?.focus({ preventScroll: true });
       }
     }
     this.updateFocus();
   }
 
-  /** Mark the focused card of the Desk, and the pile that holds it. */
+  /** Moving focus touches only the previous and current entries, even in a long list. */
   updateFocus(): void {
     const { focusedPileId, focusedDeskCardPath } = this.plugin;
-    for (const element of this.entryElements) {
-      const { pileId, cardPath } = element.dataset;
-      const active = pileId === focusedPileId &&
-        (cardPath === undefined || cardPath === focusedDeskCardPath);
-      element.toggleClass("is-active", active);
-      if (active) element.setAttribute("aria-current", "true");
-      else element.removeAttribute("aria-current");
-    }
+    const row = focusedPileId === null ? undefined : this.rowElements.get(focusedPileId);
+    const card = focusedDeskCardPath === null
+      ? undefined
+      : this.cardElements.get(focusedDeskCardPath);
+    this.activeRow = markActive(this.activeRow, row);
+    this.activeCard = markActive(
+      this.activeCard,
+      card?.dataset.pileId === focusedPileId ? card : undefined,
+    );
   }
 
   private get entryElements(): readonly HTMLElement[] {
     return Array.from(
       this.listEl?.querySelectorAll<HTMLElement>(ENTRY_SELECTOR) ?? [],
     );
-  }
-
-  private get rowElements(): readonly HTMLElement[] {
-    return Array.from(
-      this.listEl?.querySelectorAll<HTMLElement>(".slipbox-piles-row") ?? [],
-    );
-  }
-
-  private rowElement(pileId: string): HTMLElement | undefined {
-    return this.rowElements.find((row) => row.dataset.pileId === pileId);
   }
 
   private renderPile(
@@ -284,6 +303,7 @@ export class PilesView extends ItemView {
       cls: "slipbox-piles-card",
       attr: { type: "button", "data-pile-id": row.id, "data-card-path": card.path },
     });
+    this.cardElements.set(card.path, element);
     element.toggleClass("is-missing", card.missing);
     if (card.address !== undefined) {
       element.createSpan({ cls: "slipbox-piles-card-address", text: card.address });
@@ -325,6 +345,7 @@ export class PilesView extends ItemView {
       cls: "slipbox-piles-row",
       attr: { type: "button", "data-pile-id": row.id },
     });
+    this.rowElements.set(row.id, element);
     element.toggleClass("is-unfiled", row.unfiled);
     element.toggleClass("is-unnamed", !row.named && !row.unfiled);
     element.toggleClass("is-empty", row.count === 0);
@@ -480,7 +501,7 @@ export class PilesView extends ItemView {
     let target: PileRowNeighbour | null = null;
     this.beginDrag(event, element, {
       move: ({ clientX, clientY }) => {
-        target = this.rowTargetAt(clientX, clientY);
+        target = this.rowTargetAt(clientX, clientY, pileId);
         this.showInsertion(target);
       },
       drop: () => this.moveRow(pileId, target),
@@ -605,23 +626,22 @@ export class PilesView extends ItemView {
   }
 
   /** Outside the pane a drop does nothing, so a row can be put back. */
-  private rowTargetAt(x: number, y: number): PileRowNeighbour | null {
+  private rowTargetAt(x: number, y: number, pileId: string): PileRowNeighbour | null {
     const bounds = this.contentEl.getBoundingClientRect();
     if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) {
       return null;
     }
-    const movable = new Set(this.rows.flatMap((row) => row.unfiled ? [] : [row.id]));
-    return pileRowDropTarget(y, this.rowElements.flatMap((element) => {
-      const id = element.dataset.pileId;
-      if (id === undefined || !movable.has(id)) return [];
+    return pileRowDropTarget(y, this.rows.flatMap(({ id, unfiled }) => {
+      const element = this.rowElements.get(id);
+      if (unfiled || element === undefined) return [];
       // Measure a pile with its listed cards, because it moves as a whole.
       const rect = (element.parentElement ?? element).getBoundingClientRect();
       return [{ id, middle: rect.top + rect.height / 2 }];
-    }));
+    }), pileId);
   }
 
   private showInsertion(target: PileRowNeighbour | null): void {
-    for (const element of this.rowElements) {
+    for (const element of this.rowElements.values()) {
       const side = element.dataset.pileId === target?.id ? target?.side : undefined;
       element.parentElement?.toggleClass("is-insert-before", side === "before");
       element.parentElement?.toggleClass("is-insert-after", side === "after");
@@ -656,7 +676,7 @@ export class PilesView extends ItemView {
         if (!onCard && !listed) this.listCards(pileId, true);
         break;
       case "ArrowLeft":
-        if (onCard) this.rowElement(pileId)?.focus();
+        if (onCard) this.rowElements.get(pileId)?.focus();
         else if (listed) this.listCards(pileId, false);
         break;
       default:

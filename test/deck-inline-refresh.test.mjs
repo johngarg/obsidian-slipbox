@@ -5,9 +5,12 @@ import { bundleFixture, installDomShims } from './helpers/view-fixture.mjs';
 
 const load = await bundleFixture(`
   export { CardIndex } from './src/card-index.ts';
+  export { CardIndexRuntime } from './src/card-index-runtime.ts';
   export { cardIndexConfig } from './src/card-index-config.ts';
   export { CardService } from './src/card-service.ts';
   export { DeckView } from './src/deck-view.ts';
+  export { PilesView } from './src/piles-view.ts';
+  export { FilingService } from './src/filing-service.ts';
   export { DeskService } from './src/desk-service.ts';
   export { InlineEditRegistry } from './src/inline-edit-registry.ts';
   export { DEFAULT_SETTINGS } from './src/settings.ts';
@@ -25,7 +28,10 @@ async function subject(t, filed = true) {
     vault: { getMarkdownFiles: () => [file], getFileByPath: () => file, cachedRead: async () => body },
     metadataCache: { getFileCache: () => ({ frontmatter }), resolvedLinks: {} },
   };
-  const { CardIndex, cardIndexConfig, CardService, DeckView, DeskService, InlineEditRegistry, DEFAULT_SETTINGS } = load({
+  const {
+    CardIndex, CardIndexRuntime, cardIndexConfig, CardService, DeckView, PilesView,
+    FilingService, DeskService, InlineEditRegistry, DEFAULT_SETTINGS,
+  } = load({
     TFile,
     ItemView: class {
       app = app;
@@ -49,24 +55,33 @@ async function subject(t, filed = true) {
     async process(f, update) { body = update(body); f.stat.mtime++; },
     async flushOpenViews() {},
   });
-  const deskService = new DeskService({ async refreshViews() {}, changed() {} });
+  const indexRuntime = new CardIndexRuntime(index, {
+    reconcile: snapshot => deskService.reconcile(snapshot),
+    publish: reason => view.refresh(reason),
+    schedule: setTimeout, cancelScheduled: clearTimeout, reportBackgroundError: assert.fail,
+  });
+  const deskService = new DeskService({ indexRuntime, async refreshViews() {}, changed() {} });
   await deskService.replace({
     piles: [{ id: 'pile', cards: [{ cardRef: file.path, kind: filed ? 'filed' : 'unfiled' }] }],
     expandedPileIds: [], unfiledPileId: filed ? null : 'pile',
   });
-  const view = new DeckView({}, {
-    settings, index, inlineEdits, cards: new CardService({ app, settings: () => settings }),
+  const cards = new CardService({ app, settings: () => settings });
+  const plugin = {
+    settings, index, indexRuntime, inlineEdits, cards,
+    filingService: new FilingService({ index, cards, settings: () => settings }),
+    runAfterDeskEditing: (reason, action) => view.runAfterEditing(reason, action),
+    runDeskCardAction: (...args) => view.runDeskCardAction(...args),
     pileFocusChanged() {}, deskService, bookmarks: { items: [], at: () => undefined },
-  });
-  t.after(async () => { await view.onClose(); await window.happyDOM.abort(); });
-  const publish = () => {
-    index.publish(index.buildSnapshot());
-    return view.refresh('index');
   };
+  const view = new DeckView({}, plugin);
+  const sidebar = new PilesView({}, plugin);
+  t.after(async () => { indexRuntime.dispose(); await view.onClose(); await window.happyDOM.abort(); });
+  const publish = () => indexRuntime.refresh();
   view.viewedCardSession.open(file.path, { surface: 'desk', pileId: 'pile' });
   await publish();
   return {
     view, file, frontmatter, window, publish,
+    choose: action => sidebar.runCardAction(action, file.path, 'pile'),
     begin: () => view.editCardOnDesk(file),
     finish: () => view.finishInlineEditing('outside-pointer'),
   };
@@ -128,4 +143,22 @@ test('a body-only save preserves the mounted card and scroll position', async t 
   assert.ok(view.viewedCard.cardEl === cardEl);
   assert.equal(bodyEl.textContent, 'Updated');
   assert.equal(bodyEl.scrollTop, 37);
+});
+
+test('File card from the sidebar puts the address input on the viewed card', async t => {
+  const { view, choose } = await subject(t, false);
+  await choose('file-card');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(view.viewedCard.cardEl.contains(view.filingInput));
+  assert.equal(view.filingInput.closest('.is-viewed-ghost'), null);
+});
+
+test('Return from Desk in the sidebar closes the viewed card and restores the Deck face and focus', async t => {
+  const { view, file, choose } = await subject(t);
+  assert.ok(view.contentEl.querySelector('.slipbox-deck-cards .is-viewed-ghost'));
+  await choose('toggle-desk');
+  assert.equal(view.plugin.deskService.contains(file.path), false);
+  assert.equal(view.viewedCardSession.isViewing(file.path), false);
+  assert.equal(view.contentEl.querySelector('.slipbox-viewed-card, .slipbox-deck-cards .is-viewed-ghost'), null);
+  assert.equal(view.focusedDeckCardPath, file.path);
 });

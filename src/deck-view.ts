@@ -675,6 +675,7 @@ export class DeckView extends ItemView {
       viewedPath,
       viewedPosition?.pileId,
     );
+    const previous = this.cardFocus;
     this.cardFocus = resolved;
     this.viewedFocusFromDeckNavigation =
       redirectedFromDeckNavigation && resolved?.surface === "viewed";
@@ -687,7 +688,12 @@ export class DeckView extends ItemView {
         this.lastFocusedPileId = resolved.pileId;
       }
     }
-    this.plugin.pileFocusChanged();
+    if (
+      previous?.pileId !== resolved?.pileId ||
+      (resolved?.pileId !== undefined && previous?.path !== resolved.path)
+    ) {
+      this.plugin.pileFocusChanged();
+    }
   }
 
   private setCardFocus(focus: CardFocus | null): void {
@@ -839,7 +845,9 @@ export class DeckView extends ItemView {
     pileId: string,
     path: string,
   ): Promise<void> {
-    if (action === "show-card-in-deck" || await this.goToCard(pileId, path)) {
+    if (action === "file-card" && this.viewedCardSession.isViewing(path)) {
+      this.runCardAction(action, path, "viewed");
+    } else if (action === "show-card-in-deck" || await this.goToCard(pileId, path)) {
       this.runCardAction(action, path, "desk", pileId);
     }
   }
@@ -1072,19 +1080,25 @@ export class DeckView extends ItemView {
   }
 
   private reconcileCardFocus(): void {
+    // A sidebar action or another pane can return the card. End its large
+    // view before choosing focus so the Deck card no longer acts as a ghost.
+    const viewed = this.viewedCardSession.snapshot;
+    const viewedPosition = viewed === null
+      ? null
+      : this.plugin.deskService.positionOf(viewed.path);
+    if (viewed !== null) {
+      this.viewedCardSession.reconcileAvailability(
+        viewedPosition !== null && this.plugin.index.fileAtPath(viewed.path) !== undefined,
+      );
+    }
     const focus = this.cardFocus;
     const anchorPath = this.deckViewport.anchorPath;
     if (focus?.surface === "deck" && anchorPath !== null) {
       this.assignCardFocus(deckCardFocus(anchorPath));
       return;
     }
-    if (
-      focus?.surface === "viewed" &&
-      this.viewedCardSession.isViewing(focus.path) &&
-      this.plugin.index.fileAtPath(focus.path) !== undefined
-    ) {
-      const position = this.plugin.deskService.positionOf(focus.path);
-      this.assignCardFocus(viewedCardFocus(focus.path, position?.pileId));
+    if (focus?.surface === "viewed" && this.viewedCardSession.isViewing(focus.path)) {
+      this.assignCardFocus(viewedCardFocus(focus.path, viewedPosition?.pileId));
       return;
     }
     if (focus?.surface === "desk") {
@@ -2156,15 +2170,6 @@ export class DeckView extends ItemView {
       if (viewed !== null) {
         this.viewedCardSession.setScrollTop(viewed.path, 0);
       }
-    }
-    const viewed = this.viewedCardSession.snapshot;
-    if (
-      viewed !== null &&
-      this.viewedCardSession.reconcileAvailability(
-        this.plugin.index.fileAtPath(viewed.path) !== undefined,
-      ) !== null
-    ) {
-      this.viewedCard.clear();
     }
     this.deckFrames.cancel();
     if (this.positioningFrame !== null) {

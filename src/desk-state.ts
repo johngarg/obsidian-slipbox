@@ -584,17 +584,24 @@ export function placeUnfiledCardInPile(
   pileId: string,
 ): DeskState {
   const target = state.piles.find((pile) => pile.id === pileId);
-  if (
-    cardRef === "" ||
-    target === undefined ||
-    target.cards.some((card) => card.cardRef === cardRef)
-  ) {
+  if (cardRef === "" || target === undefined) {
     return state;
   }
-  const next = addUniqueCardToPile(removeCard(state, cardRef), pileId, {
-    cardRef,
-    kind: "unfiled",
-  });
+  let next: DeskState;
+  if (target.cards.some((card) => card.cardRef === cardRef)) {
+    // Discovery puts new notes first in Unfiled. An explicit placement there
+    // still belongs at the end, including after any missing notes.
+    const last = pileSequence(target).at(-1);
+    if (pileId !== state.unfiledPileId || last === undefined || last.cardRef === cardRef) {
+      return state;
+    }
+    next = placeCardBeside(state, cardRef, pileId, last.cardRef, "after");
+  } else {
+    next = addUniqueCardToPile(removeCard(state, cardRef), pileId, {
+      cardRef,
+      kind: "unfiled",
+    });
+  }
   const placed = next.piles.find((pile) => pile.id === pileId);
   return placed === undefined || next.expandedPileIds.includes(pileId)
     ? next

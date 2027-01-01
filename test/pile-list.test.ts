@@ -110,11 +110,14 @@ describe("reordering", () => {
   });
 
   test("a dragged row lands before the next middle, or after the last row", () => {
-    const rows = [{ id: "a", middle: 10 }, { id: "b", middle: 30 }];
-    assert.deepEqual(pileRowDropTarget(5, rows), { id: "a", side: "before" });
-    assert.deepEqual(pileRowDropTarget(15, rows), { id: "b", side: "before" });
-    assert.deepEqual(pileRowDropTarget(35, rows), { id: "b", side: "after" });
-    assert.equal(pileRowDropTarget(5, []), null);
+    const rows = [{ id: "a", middle: 10 }, { id: "b", middle: 30 }, { id: "c", middle: 50 }];
+    assert.deepEqual(pileRowDropTarget(5, rows, "b"), { id: "a", side: "before" });
+    assert.deepEqual(pileRowDropTarget(15, rows, "c"), { id: "b", side: "before" });
+    assert.deepEqual(pileRowDropTarget(55, rows, "a"), { id: "c", side: "after" });
+    assert.equal(pileRowDropTarget(5, [], "a"), null);
+    assert.equal(pileRowDropTarget(15, rows, "b"), null);
+    assert.equal(pileRowDropTarget(35, rows, "b"), null);
+    assert.equal(pileRowDropTarget(55, rows, "c"), null);
   });
 });
 

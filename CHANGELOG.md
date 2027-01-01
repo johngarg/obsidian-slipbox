@@ -14,11 +14,12 @@ initial public beta.
   pile. Named piles stay on the Desk when they are empty.
 - **New card in this pile**, in the context menu of a pile on the Desk or in the
   sidebar and of a card in an open pile, adds an unfiled card to the end of that
-  pile.
+  pile, including Unfiled. A closed pile shows the new card on top.
 - The pile of unfiled cards shows a label, “Unfiled” by default. Change it with
   the **Unfiled pile label** setting.
-- If a note disappears during sync, its card keeps its place even if you edit
-  another pile. **Remove missing cards** lets you forget the missing entries.
+- If a note disappears during sync, its card keeps its place even if you are
+  dragging it or editing another pile.
+  **Remove missing cards** lets you forget the missing entries.
 - Settings, bookmarks and piles changed on another device now load while Obsidian
   is open, instead of being overwritten by the next save. The last change to the
   piles wins. Update Slipbox Desk on every device: earlier versions remove saved
@@ -26,12 +27,16 @@ initial public beta.
 - A Piles sidebar lists every pile on the Desk. Click a pile to go to it, drag
   rows to reorder piles, and drop cards on a row to add them to that pile. Open
   it with the button at the top of the Slipbox Desk tab or the command
-  **Open piles sidebar**.
+  **Open piles sidebar**. Dropping a row back in place keeps the pile numbers
+  unchanged, even though Unfiled always appears first in the sidebar.
 - The arrow beside a pile in the sidebar lists its cards. Click a card to open
   its pile on the Desk and select it, or right-click it for the card's menu.
   Drag cards to reorder a pile or to move them between piles, or drop a card from
   the Deck or the Desk at the place you want in a list. Drag a listed card onto
   the Desk to start a new pile or to put it in a pile there.
+- When a card is open in the large view, **File card** in the sidebar shows
+  the address field on that card. **Return from Desk** closes the large view
+  and shows the card in the Deck again.
 
 ### Changed
 

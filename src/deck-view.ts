@@ -1055,14 +1055,15 @@ export class DeckView extends ItemView {
       return;
     }
     if (focus?.surface === "desk") {
-      const pile = this.plugin.deskService.snapshot.piles.find((candidate) =>
-        candidate.id === focus.pileId
-      );
-      if (
-        pile !== undefined &&
-        pile.cards.some((card) => card.cardRef === focus.path)
-      ) {
-        if (deskCardIsShown(this.plugin.deskService.snapshot, focus.path)) {
+      const { snapshot } = this.plugin.deskService;
+      const position = this.plugin.deskService.positionOf(focus.path);
+      const pile = position === null ? undefined : snapshot.piles[position.pileIndex];
+      if (pile !== undefined) {
+        if (deskCardIsShown(snapshot, focus.path)) {
+          // The card can have moved to another pile in the sidebar.
+          if (pile.id !== focus.pileId) {
+            this.assignCardFocus(deskCardFocus(focus.path, pile.id));
+          }
           return;
         }
         const top = pileTopCard(pile);

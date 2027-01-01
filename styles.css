@@ -2784,6 +2784,7 @@ button.slipbox-card-color-choice.is-no-color::after {
 
 .slipbox-piles-item {
   position: relative;
+  display: flow-root;
   flex: none;
 }
 
@@ -2871,12 +2872,15 @@ button.slipbox-card-color-choice.is-no-color::after {
   background: var(--background-modifier-active-hover);
 }
 
-.slipbox-piles-view button.slipbox-piles-row.is-dragging {
+.slipbox-piles-view button.slipbox-piles-row.is-dragging,
+.slipbox-piles-view button.slipbox-piles-card.is-dragging {
   opacity: 0.5;
 }
 
 .slipbox-piles-item.is-insert-before::after,
-.slipbox-piles-item.is-insert-after::after {
+.slipbox-piles-item.is-insert-after::after,
+.slipbox-piles-card.is-insert-before::after,
+.slipbox-piles-card.is-insert-after::after {
   content: "";
   position: absolute;
   right: 4px;
@@ -2892,6 +2896,14 @@ button.slipbox-card-color-choice.is-no-color::after {
 
 .slipbox-piles-item.is-insert-after::after {
   bottom: -3px;
+}
+
+.slipbox-piles-card.is-insert-before::after {
+  top: -1px;
+}
+
+.slipbox-piles-card.is-insert-after::after {
+  bottom: -1px;
 }
 
 /* A small card with its count; more than one card shows an edge behind it. */
@@ -2966,6 +2978,7 @@ button.slipbox-card-color-choice.is-no-color::after {
 }
 
 .slipbox-piles-view button.slipbox-piles-card {
+  position: relative;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;

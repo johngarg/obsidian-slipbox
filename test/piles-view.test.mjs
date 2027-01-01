@@ -72,6 +72,8 @@ async function subject(t, piles = [
     for (const row of rows()) {
       const top = y, height = 40 + 20 * row.parentElement.querySelectorAll('.slipbox-piles-card').length;
       row.parentElement.getBoundingClientRect = () => new window.DOMRect(0, top, 300, height);
+      row.getBoundingClientRect = () => new window.DOMRect(0, top, 300, 40);
+      row.parentElement.querySelectorAll('.slipbox-piles-card').forEach((card, index) => { card.getBoundingClientRect = () => new window.DOMRect(0, top + 40 + 20 * index, 300, 20); });
       y += height;
     }
   };
@@ -401,4 +403,130 @@ test('a dragged pile lands before or after a pile as a whole, with its listed ca
   assert.deepEqual(await drag(110), [['a', true]]);
   assert.deepEqual(await drag(130), [['d', true]]);
   assert.equal(s.changes(), 0);
+});
+
+/** Unfiled, a pile of three and a named pile of one are listed; Ideas is not. */
+async function cardLists(t) {
+  const s = await subject(t, [pile('a', ['A.md', 'B.md', 'C.md']), pile('u', ['U.md']), pile('d', ['D.md'], { name: 'Draft' }), pile('e', [], { name: 'Ideas' })]);
+  s.deck('one');
+  for (const id of ['u', 'a', 'd']) s.toggle(id).click();
+  s.measure();
+  // Unfiled 40, U 80 · Pile 1 100, A 140, B 160, C 180 · Draft 200, D 240 · Ideas 260–300.
+  const marks = () => [...s.view.listEl.querySelectorAll('.is-insert-before, .is-insert-after, .is-card-drop-target')].map(el =>
+    `${el.classList.contains('is-insert-before') ? 'before' : el.classList.contains('is-insert-after') ? 'after' : 'on'} ${el.dataset.cardPath ?? el.dataset.pileId}`).join();
+  const label = () => s.doc.querySelector('.slipbox-drag-label')?.textContent;
+  const drag = async (path, y, { x = 50, end = 'pointerup' } = {}) => {
+    const card = s.card(path);
+    s.pointer(card, 'pointerdown', 50, 150);
+    s.pointer(card, 'pointermove', x, y);
+    const marked = marks();
+    assert.ok(card.classList.contains('is-dragging') && label());
+    if (end === 'Escape') s.key(s.window, end);
+    s.pointer(card, end === 'Escape' ? 'pointerup' : end, x, y);
+    await tick();
+    assert.equal(marks(), '');
+    assert.equal(label(), undefined);
+    assert.equal(s.view.listEl.querySelector('.is-dragging'), null);
+    s.measure();
+    return marked;
+  };
+  const order = () => s.p.deskService.snapshot.piles.map(({ cards }) => cards.map(({ cardRef }) => cardRef[0]).join('')).join(' ');
+  return { ...s, drag, label, piles: order };
+}
+
+test('a listed card can be dragged within its pile and to a place in another', async t => {
+  const s = await cardLists(t);
+  assert.equal(await s.drag('A.md', 185), 'before C.md');
+  assert.equal(s.piles(), 'BAC U D ');
+  assert.equal(await s.drag('C.md', 145), 'before B.md');
+  assert.equal(s.piles(), 'CBA U D ');
+  assert.equal(await s.drag('B.md', 245), 'before D.md');
+  assert.equal(s.piles(), 'CA U BD ');
+  assert.equal(await s.drag('U.md', 170), 'after A.md');
+  // The last unfiled card takes its pile with it, and stays unfiled.
+  assert.equal(s.piles(), 'CAU BD ');
+  assert.equal(s.p.deskService.snapshot.piles[0].cards[2].kind, 'unfiled');
+  assert.equal(s.changes(), 4);
+  assert.deepEqual(s.calls.map(([name, reason]) => `${name} ${reason}`), Array(4).fill('edit piles-move-card'));
+});
+
+test('a listed card dropped on a row joins the end of that pile, but not its own', async t => {
+  const s = await cardLists(t);
+  assert.equal(await s.drag('A.md', 280), 'on e');
+  assert.equal(s.piles(), 'BC U D A');
+  assert.equal(await s.drag('B.md', 120), '');
+  assert.equal(await s.drag('B.md', 200), 'on d');
+  assert.equal(s.piles(), 'C U DB A');
+  assert.equal(s.changes(), 2);
+});
+
+test('a dragged card stays where it is without a new place, outside the list and on Escape', async t => {
+  const s = await cardLists(t);
+  assert.equal(await s.drag('B.md', 165), '');
+  assert.equal(await s.drag('B.md', 155), '');
+  assert.equal(await s.drag('B.md', 245, { x: -40 }), '');
+  assert.equal(await s.drag('B.md', 320), '');
+  assert.equal(await s.drag('B.md', 245, { end: 'Escape' }), 'before D.md');
+  assert.equal(await s.drag('B.md', 245, { end: 'pointercancel' }), 'before D.md');
+  assert.equal(s.piles(), 'ABC U D ');
+  assert.equal(s.changes(), 0);
+  assert.deepEqual(s.calls, []);
+});
+
+test('a drag does not open the card, and survives a change made meanwhile', async t => {
+  const s = await cardLists(t), card = s.card('A.md');
+  s.pointer(card, 'pointerdown', 50, 150);
+  s.pointer(card, 'pointermove', 50, 245);
+  assert.equal(s.label(), 'A · Title A.md');
+  await s.p.deskService.moveCardBy('C.md', -1);
+  assert.ok(s.card('A.md') === card);
+  s.pointer(card, 'pointerup', 50, 245);
+  card.click();
+  await tick();
+  assert.equal(s.piles(), 'CB U AD ');
+  assert.ok(!s.calls.some(([name]) => name === 'card'));
+  // A missing card keeps its place, so it cannot be dragged.
+  const { snapshot } = s.p.deskService;
+  await s.p.deskService.replace({ ...snapshot, piles: snapshot.piles.map(pile => pile.id === 'a' ? { ...pile, missing: [{ card: { cardRef: 'gone.md', kind: 'filed' }, after: 'C.md' }] } : pile) });
+  s.pointer(s.card('gone.md'), 'pointerdown', 50, 150);
+  s.pointer(s.card('gone.md'), 'pointermove', 50, 245);
+  assert.equal(s.label(), undefined);
+});
+
+test('keyboard focus follows a dragged card to another list', async t => {
+  const s = await cardLists(t);
+  s.card('B.md').focus();
+  await s.drag('B.md', 245);
+  assert.ok(s.doc.activeElement === s.card('B.md'));
+  assert.equal(s.card('B.md').dataset.pileId, 'd');
+});
+
+test('the list keeps scrolling while a card is held near its edge', async t => {
+  const s = await cardLists(t), card = s.card('A.md');
+  s.pointer(card, 'pointerdown', 50, 150);
+  s.pointer(card, 'pointermove', 50, 590);
+  await new Promise(resolve => s.window.setTimeout(resolve, 80));
+  const scrolled = s.view.listEl.scrollTop;
+  assert.ok(scrolled >= 12, String(scrolled));
+  s.pointer(card, 'pointercancel', 50, 590);
+  await new Promise(resolve => s.window.setTimeout(resolve, 40));
+  assert.equal(s.view.listEl.scrollTop, scrolled);
+});
+
+test('a card or pile lands where the button is released, not where it last moved', async t => {
+  const s = await cardLists(t);
+  const stray = (target, y) => {
+    s.pointer(target, 'pointerdown', 50, 150);
+    s.pointer(target, 'pointermove', 50, y);
+    s.pointer(target, 'pointermove', -400, 20);
+    s.pointer(target, 'pointerup', 50, y);
+  };
+  stray(s.card('A.md'), 280);
+  await tick();
+  assert.equal(s.piles(), 'BC U D A');
+  s.measure();
+  stray(s.row('e'), 105);
+  await tick();
+  assert.equal(s.order(), 'eaud');
+  assert.equal(s.view.listEl.querySelector('.is-insert-before, .is-insert-after, .is-card-drop-target, .is-dragging'), null);
 });

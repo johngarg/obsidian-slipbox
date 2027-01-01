@@ -299,6 +299,43 @@ export function moveCardBetweenPiles(
 }
 
 /**
+ * Put a card directly before or after another card of a pile, which can be the
+ * pile it is already in. The neighbour can be a missing card, because those keep
+ * their places in the order.
+ */
+export function placeCardBeside(
+  state: DeskState,
+  cardRef: string,
+  pileId: string,
+  neighbourRef: string,
+  side: "before" | "after",
+): DeskState {
+  const source = cardPosition(state, cardRef);
+  const card = source === null
+    ? undefined
+    : state.piles[source.pileIndex]?.cards[source.cardIndex];
+  const target = state.piles.find((pile) => pile.id === pileId);
+  if (source === null || card === undefined || target === undefined) {
+    return state;
+  }
+  const order = pileSequence(target);
+  const next = order.filter((candidate) => candidate.cardRef !== cardRef);
+  const neighbour = next.findIndex((candidate) => candidate.cardRef === neighbourRef);
+  if (neighbour < 0) {
+    return state;
+  }
+  next.splice(neighbour + (side === "after" ? 1 : 0), 0, card);
+  if (next.length === order.length && next.every((candidate, index) => candidate === order[index])) {
+    return state;
+  }
+  const missing = missingRefs([target]);
+  return replacePile(
+    source.pileId === pileId ? state : removeCard(state, cardRef),
+    arrangePile(target, next, (candidate) => missing.has(candidate.cardRef)),
+  );
+}
+
+/**
  * Add or move a filed card to a one-based pile in the current visible order.
  * Invalid ordinals and same-pile requests preserve object identity.
  */

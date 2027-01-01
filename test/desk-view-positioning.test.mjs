@@ -610,6 +610,12 @@ test('a Deck card dropped on a row joins that pile, and a label follows it out o
   Object.defineProperty(side.label(), 'offsetWidth', { value: 200 });
   s.pointer(header, 'pointermove', 1390, 300);
   assert.equal(side.label().style.left, '1192px');
+  assert.equal(side.label().style.top, '314px');
+  // At the bottom it goes above the pointer.
+  Object.defineProperty(side.label(), 'offsetHeight', { value: 24 });
+  s.window.innerHeight = 800;
+  s.pointer(header, 'pointermove', 1300, 790);
+  assert.equal(side.label().style.top, '752px');
   assert.ok(row.classList.contains('is-card-drop-target'));
   s.pointer(header, 'pointerup', 1300, 300);
   await tick();
@@ -759,4 +765,21 @@ test('going to a listed card opens its pile, unless it is the only card', async 
   await s.view.runDeskCardAction('edit-card', 'p1', 'B.md');
   assert.equal(ran.length, 2);
   assert.equal(s.view.focusedDeskCardPath, 'C.md');
+});
+
+test('focus follows a card that is moved to another pile outside the Desk', async t => {
+  const s = await subject(t), desk = s.p.deskService;
+  const focus = () => [s.view.cardFocus.surface, s.view.cardFocus.path, s.view.cardFocus.pileId];
+  const arrange = (a, b, expandedPileIds) => desk.replace({ ...desk.snapshot, expandedPileIds, piles: [['p0', a], ['p1', b]].map(([id, paths]) =>
+    ({ id, name: id, position: { x: 0, y: 0 }, cards: paths.map(cardRef => ({ cardRef, kind: 'filed' })) })) });
+  await arrange(['A.md', 'C.md'], ['B.md'], ['p0', 'p1']);
+  assert.deepEqual(focus(), ['desk', 'A.md', 'p0']);
+  await arrange(['C.md'], ['B.md', 'A.md'], ['p0', 'p1']);
+  assert.deepEqual(focus(), ['desk', 'A.md', 'p1']);
+  // A closed pile shows another card, which takes the focus instead.
+  await arrange(['C.md', 'A.md'], ['B.md'], []);
+  assert.deepEqual(focus(), ['desk', 'C.md', 'p0']);
+  // A card that leaves the Desk still hands focus to the Deck.
+  await arrange([], ['B.md'], []);
+  assert.equal(focus()[0], 'deck');
 });

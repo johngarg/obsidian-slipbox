@@ -1,8 +1,6 @@
 import { pileRowAtPoint, resolvePileRowDrop } from "./desk-drop.js";
 import type { DeskState } from "./desk-state.js";
-
-const LABEL_OFFSET_PX = 14;
-const WINDOW_MARGIN_PX = 8;
+import { DragLabel } from "./drag-label.js";
 
 export interface PileRowDragPoint {
   readonly x: number;
@@ -17,7 +15,7 @@ export interface PileRowDragPoint {
  * for the rest of the way.
  */
 export class PileRowDropCue {
-  private label: HTMLElement | null = null;
+  private readonly label = new DragLabel();
   private row: HTMLElement | null = null;
 
   update(
@@ -44,30 +42,15 @@ export class PileRowDropCue {
       point.x >= bounds.left && point.x <= bounds.right &&
       point.y >= bounds.top && point.y <= bounds.bottom
     ) {
-      this.removeLabel();
+      this.label.remove();
       return;
     }
-    this.label ??= workspace.doc.body.createDiv({
-      cls: "slipbox-drag-label",
-      text,
-      attr: { "aria-hidden": "true" },
-    });
-    // The sidebar is usually at the window's edge, where the label would be cut off.
-    const rightmost = workspace.win.innerWidth - this.label.offsetWidth - WINDOW_MARGIN_PX;
-    this.label.setCssProps({
-      left: `${Math.max(WINDOW_MARGIN_PX, Math.min(point.x + LABEL_OFFSET_PX, rightmost))}px`,
-      top: `${point.y + LABEL_OFFSET_PX}px`,
-    });
+    this.label.show(workspace.doc, text, point.x, point.y);
   }
 
   clear(): void {
     this.row?.removeClass("is-card-drop-target");
     this.row = null;
-    this.removeLabel();
-  }
-
-  private removeLabel(): void {
-    this.label?.remove();
-    this.label = null;
+    this.label.remove();
   }
 }

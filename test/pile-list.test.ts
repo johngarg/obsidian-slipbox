@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { pileRowAtPoint, resolvePileRowDrop } from "../src/desk-drop.js";
 import type { DeskPile, DeskState } from "../src/desk-state.js";
 import { movePileBeside } from "../src/desk-state.js";
-import { adjacentPileRow, pileRowDropTarget, pileRows } from "../src/pile-list.js";
+import { adjacentPileRow, pileCardDropTarget, pileRowDropTarget, pileRows } from "../src/pile-list.js";
 import { panToRevealPile } from "../src/workspace-layout.js";
 
 const card = (cardRef: string, kind: "filed" | "unfiled" = "filed") => ({ cardRef, kind });
@@ -114,6 +114,29 @@ describe("reordering", () => {
     assert.deepEqual(pileRowDropTarget(15, rows), { id: "b", side: "before" });
     assert.deepEqual(pileRowDropTarget(35, rows), { id: "b", side: "after" });
     assert.equal(pileRowDropTarget(5, []), null);
+  });
+});
+
+describe("pileCardDropTarget", () => {
+  // A listed pile of two cards, a closed pile, a listed empty pile.
+  const piles = [
+    { id: "a", top: 0, rowBottom: 40, bottom: 80, cards: [{ path: "A1", middle: 50 }, { path: "A2", middle: 70 }] },
+    { id: "b", top: 84, rowBottom: 124, bottom: 124, cards: [] },
+    { id: "c", top: 128, rowBottom: 168, bottom: 168, cards: [] },
+  ];
+  const at = (y: number) => {
+    const drop = pileCardDropTarget(y, piles);
+    return drop === null ? null : [drop.pileId, drop.beside?.side, drop.beside?.path].filter(Boolean).join(" ");
+  };
+
+  test("a card lands between listed cards, or at the end of the pile whose row it is on", () => {
+    assert.deepEqual([20, 45, 60, 75, 82, 100, 126, 150].map(at), [
+      "a", "a before A1", "a before A2", "a after A2", "a after A2", "b", "b", "c",
+    ]);
+  });
+
+  test("nothing happens above the first pile, below the last, or without piles", () => {
+    assert.deepEqual([at(-1), at(169), pileCardDropTarget(10, [])], [null, null, null]);
   });
 });
 

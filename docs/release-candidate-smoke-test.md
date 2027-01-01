@@ -96,6 +96,11 @@ test. Record unexpected warnings or errors under Findings.
   pile. **View**, **Edit card**, **File card** and **Show in Deck** bring the Desk to
   the front; the other actions leave it where it is. Drop a Deck card on a listed
   card and confirm it joins the end of that pile.
+- [ ] Drag listed cards within a pile, into another list, and onto the row of a pile
+  whose cards are not listed. Each lands at the line or at the end of the marked
+  pile, and the Desk shows the same order. Escape and dropping outside the list
+  change nothing. In a long list, hold a card at the edge and confirm that the list
+  keeps scrolling. A selected card stays selected when its pile changes.
 - [ ] Create a Canvas from a pile and confirm its cards appear as file nodes.
 - [ ] Delete a test card and confirm Obsidian uses its configured deletion policy.
 

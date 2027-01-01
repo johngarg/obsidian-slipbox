@@ -132,3 +132,40 @@ export function pileRowDropTarget(
   const last = rows.at(-1);
   return last === undefined ? null : { id: last.id, side: "after" };
 }
+
+/** Where a dragged card would land: beside a listed card, or at the end of a pile. */
+export interface PileCardDrop {
+  readonly pileId: string;
+  readonly beside?: { readonly path: string; readonly side: "before" | "after" };
+}
+
+/** A pile's place in the list, from its row to the last of its listed cards. */
+export interface PileBounds {
+  readonly id: string;
+  readonly top: number;
+  readonly rowBottom: number;
+  readonly bottom: number;
+  readonly cards: readonly { readonly path: string; readonly middle: number }[];
+}
+
+/** The space between two piles belongs to the upper one. */
+export function pileCardDropTarget(
+  y: number,
+  piles: readonly PileBounds[],
+): PileCardDrop | null {
+  const pile = piles.filter(({ top }) => top <= y).at(-1);
+  if (pile === undefined || (pile === piles.at(-1) && y > pile.bottom)) {
+    return null;
+  }
+  const last = pile.cards.at(-1);
+  if (y < pile.rowBottom || last === undefined) {
+    return { pileId: pile.id };
+  }
+  const next = pile.cards.find((card) => y < card.middle);
+  return {
+    pileId: pile.id,
+    beside: next === undefined
+      ? { path: last.path, side: "after" }
+      : { path: next.path, side: "before" },
+  };
+}

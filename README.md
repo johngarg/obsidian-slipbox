@@ -39,6 +39,8 @@ To see every pile at once, use the Piles button at the top of the Slipbox Desk t
 
 Click the arrow beside a pile to list its cards in order. This leaves the Desk as it is, and several piles can be listed at once. Click a card to open its pile on the Desk and select that card. Right-click a card for the same menu as on a card in an open pile. A greyed-out card is one whose note was not found.
 
+Drag a listed card to another place in its list, or into the list of another pile. A line shows where it will go. Dropping it on a pile's row adds it to the end of that pile, which also works for a pile whose cards are not listed. Press `Esc` to cancel.
+
 With the keyboard, `↑` and `↓` move through piles and listed cards, `→` lists a pile's cards, `←` hides them, and `Enter` goes to the pile or card.
 
 Drag rows to reorder piles, or use **Move up** and **Move down**. This one order sets the list, the pile numbers, the direction of `{` and `}`, and which pile is drawn on top: the last pile is in front. Unfiled is always listed first but keeps its own place in that order, so its number can differ from its row. With **Show tooltips** on, hover over a row to see the number.

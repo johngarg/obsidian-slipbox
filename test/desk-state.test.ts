@@ -23,6 +23,7 @@ import {
   moveCardWithinPile,
   movePileToOrdinalBoundary,
   namePile,
+  placeCardBeside,
   placeFiledCardAtPosition,
   placeFiledCardInPileOrdinal,
   placeUnfiledCardAtPosition,
@@ -275,6 +276,52 @@ describe("working piles", () => {
       cards: [filed("A.md"), filed("B.md")],
     }]);
     assert.equal(next.unfiledPileId, null);
+  });
+
+  test("puts a card beside another, in its own pile or a different one", () => {
+    const start: DeskState = { ...desk(
+      [filed("A.md"), filed("B.md"), filed("C.md")],
+      [filed("D.md"), filed("E.md")],
+    ), unfiledPileId: null };
+    const order = (state: DeskState) => state.piles.map((pile) =>
+      pileSequence(pile).map(({ cardRef }) => cardRef.replace(".md", "")).join(""));
+    const place = (card: string, pile: string, neighbour: string, side: "before" | "after", state = start) =>
+      placeCardBeside(state, `${card}.md`, pile, `${neighbour}.md`, side);
+    assert.deepEqual(order(place("A", "pile-1", "B", "after")), ["BAC", "DE"]);
+    assert.deepEqual(order(place("C", "pile-1", "A", "before")), ["CAB", "DE"]);
+    assert.deepEqual(order(place("B", "pile-2", "D", "before")), ["AC", "BDE"]);
+    assert.deepEqual(order(place("B", "pile-2", "D", "after")), ["AC", "DBE"]);
+    // Where it already is, beside itself, and beside or in something that is gone.
+    for (const [card, pile, neighbour, side] of [
+      ["A", "pile-1", "B", "before"], ["B", "pile-1", "A", "after"], ["B", "pile-1", "B", "after"],
+      ["A", "pile-2", "B", "after"], ["A", "gone", "B", "after"], ["X", "pile-1", "B", "after"],
+    ] as const) {
+      assert.equal(place(card, pile, neighbour, side), start, `${card} ${side} ${neighbour} in ${pile}`);
+    }
+  });
+
+  test("a placed card keeps missing cards, names and the card a closed pile shows", () => {
+    const start: DeskState = {
+      piles: [
+        { id: "a", cards: [filed("A.md")], name: "Draft" },
+        { id: "b", cards: [filed("B.md"), filed("C.md")], top: "C.md", missing: [{ card: filed("M.md"), after: "B.md" }] },
+        { id: "c", cards: [filed("D.md")] },
+      ],
+      expandedPileIds: [],
+      unfiledPileId: null,
+    };
+    const order = (state: DeskState, id: string) => pileSequence(state.piles.find((pile) => pile.id === id)!)
+      .map(({ cardRef }) => cardRef.replace(".md", "")).join("");
+    const afterMissing = placeCardBeside(start, "A.md", "b", "M.md", "after");
+    assert.equal(order(afterMissing, "b"), "BMAC");
+    assert.equal(pileTopCard(afterMissing.piles[1]!)?.cardRef, "C.md");
+    // A named pile stays when its last card leaves. Any other pile goes.
+    assert.deepEqual(afterMissing.piles.map(({ id }) => id), ["a", "b", "c"]);
+    const beforeMissing = placeCardBeside(start, "D.md", "b", "M.md", "before");
+    assert.equal(order(beforeMissing, "b"), "BDMC");
+    assert.deepEqual(beforeMissing.piles.map(({ id }) => id), ["a", "b"]);
+    // Moving the card that a missing one follows leaves the missing one in place.
+    assert.equal(order(placeCardBeside(start, "B.md", "b", "C.md", "after"), "b"), "MCB");
   });
 
   test("adds a filed card to an existing numbered pile without creating one", () => {

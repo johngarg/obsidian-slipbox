@@ -73,6 +73,39 @@ test. Record unexpected warnings or errors under Findings.
   Desk. Confirm that both ask first and that cancelling changes nothing.
 - [ ] Upgrade a vault from the previous release. Settings and bookmarks survive.
 - [ ] View and edit a Desk card; confirm the body saves after leaving the editor.
+- [ ] Open the Piles sidebar with its button and its command. Unfiled is first, and
+  names, counts, empty piles and missing notes match the Desk. With **Show
+  tooltips** off, hovering anywhere in the list, over **+** or over the Piles button
+  shows no tooltip.
+- [ ] Click a pile that is far off-screen, then one that is in view. The Desk moves
+  only for the first, and the pile's top card has focus. Repeat with the Desk
+  behind a note and with no Slipbox Desk tab open.
+- [ ] Reorder piles by dragging rows and with **Move up** and **Move down**. Escape
+  cancels a drag. Restart and confirm the order and the sidebar's place.
+- [ ] Drop a Deck card, a Deck card already in another pile, and a card from an open
+  pile onto rows. Each joins the end of that pile, and a label follows the pointer
+  outside the Desk. Repeat with the sidebar on the left.
+- [ ] Choose **New card in this pile** from a closed pile, a card in an open pile, an
+  empty named pile, Unfiled and a sidebar row. Each card joins that pile, is in
+  view and has focus.
+- [ ] List the cards of several piles with their arrows, including Unfiled and a pile
+  with a missing note. The Desk does not move. Click a card in a closed pile: the
+  pile opens, and that card is in view, has focus and is marked in the list. Repeat
+  with no Slipbox Desk tab open.
+- [ ] Right-click a listed card and compare the menu with the one on a card in an open
+  pile. **View**, **Edit card**, **File card** and **Show in Deck** bring the Desk to
+  the front; the other actions leave it where it is.
+- [ ] Drop a Deck card, a Deck card already in a pile, and a card from an open pile
+  between listed cards. Each lands at the line, and the list scrolls while a card
+  is held at its edge.
+- [ ] Drag a listed card onto free space on the Desk, between the cards of an open
+  pile, and onto a closed pile. It lands at the outline, at the line, and at the
+  end. The card is then selected on the Desk, or the card a closed pile shows.
+- [ ] Drag listed cards within a pile, into another list, and onto the row of a pile
+  whose cards are not listed. Each lands at the line or at the end of the marked
+  pile, and the Desk shows the same order. Escape and dropping outside the list
+  change nothing. In a long list, hold a card at the edge and confirm that the list
+  keeps scrolling. A selected card stays selected when its pile changes.
 - [ ] Create a Canvas from a pile and confirm its cards appear as file nodes.
 - [ ] Delete a test card and confirm Obsidian uses its configured deletion policy.
 

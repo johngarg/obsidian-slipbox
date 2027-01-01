@@ -11,6 +11,8 @@ const load = await bundleFixture(`
   export { DeckViewport } from './src/deck-viewport.ts';
   export { DeskRenderer } from './src/desk-view.ts';
   export { DeskService } from './src/desk-service.ts';
+  export { saveDesk } from './src/desk-storage.ts';
+  export { PilesView } from './src/piles-view.ts';
   export { DEFAULT_SETTINGS } from './src/settings.ts';
 `);
 const stylesheet = readFileSync('styles.css', 'utf8');
@@ -19,7 +21,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 // Real settings publication, Deck refresh, Desk rendering, and pointer handlers.
 // The fixture supplies the Deck pane shell, host services and browser measurements.
-async function subject(t, { orientation = 'horizontal', model = 'drawer', positions = [{ x: 400, y: 250 }, { x: -800, y: 200 }], expanded = false, hidden = false } = {}) {
+async function subject(t, { orientation = 'horizontal', model = 'drawer', positions = [{ x: 400, y: 250 }, { x: -800, y: 200 }], expanded = false, hidden = false, more = [] } = {}) {
   const window = new Window(), doc = window.document, menus = [], frames = new Map(), renders = [];
   let frameId = 0;
   window.requestAnimationFrame = cb => { frames.set(++frameId, cb); return frameId; };
@@ -39,7 +41,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     MarkdownRenderer: { async render(_app, body, el, path) { renders.push(path); el.textContent = body; } } }, { get: (target, key) => target[key] ?? class {} });
     const exports = load(obsidian, { HTMLElement: window.HTMLElement, Element: window.Element, CSS: window.CSS });
   const { Plugin, DeckView, DeckViewport, DeskRenderer, DeskService, DEFAULT_SETTINGS } = exports;
-  const files = ['A.md', 'B.md', 'C.md'].map(path => new TFile(path));
+  const files = ['A.md', 'B.md', 'C.md', ...more].map(path => new TFile(path));
   const filed = files.map((file, index) => ({ file, path: file.path, address: String(index + 1) }));
   const style = doc.createElement('style'); style.textContent = stylesheet; doc.head.append(style);
   const p = Object.create(Plugin.prototype), views = [], notices = [], created = [];
@@ -47,8 +49,8 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
     index: { snapshot: { filed }, fileAtPath: path => files.find(f => f.path === path), filedByFile: file => filed.find(c => c.file === file),
       filedByPath: path => filed.find(c => c.path === path), filedIndexForPath: path => filed.findIndex(c => c.path === path), readBody: async () => 'Card body', incomingBranchesForPath:()=>[], branchLinksForPath:()=>[] },
     indexRuntime: { configure() {} }, persistState: async () => {}, updateProblemStatusBarItem() {},
-    cards: { color: () => null, displayTitle: file => file.basename, title: file => file.basename,
-      async createAtDeskPosition(position) { created.push(plain(position)); } },
+    cards: { color: () => null, displayTitle: file => file.basename, title: file => file.basename, filedLabel: path => path.replace('.md', ''),
+      async createAtDeskPosition(position) { created.push(plain(position)); }, async createInPile(id) { created.push(id); } },
     bookmarks: { at: () => undefined }, deskCanvas: { hasActiveCanvas: () => false },
     app: { workspace: { getLeavesOfType: () => views.map(view => ({ view })) }, metadataCache: { getFileCache: () => ({ links: [] }) } },
   });
@@ -90,7 +92,7 @@ async function subject(t, { orientation = 'horizontal', model = 'drawer', positi
   }
   const view=await addView();await tick();
   t.after(()=>{for(const v of views){v.deskRenderer.clear();v.cardDrag.dispose();}window.happyDOM.abort();});
-  return {p,view,views,window,menus,modals,notices,created,addView,renders,
+  return {...exports,p,view,views,window,menus,modals,notices,created,addView,renders,
     pointer(target,type,x,y){target.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,pointerId:7,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:y}));},
     pile:(id='p0',v=view)=>[...v.spaceEl.querySelectorAll('.slipbox-desk-pile')].find(el=>el.dataset.pileId===id),
     frame:async()=>{const jobs=[...frames.values()];frames.clear();jobs.forEach(cb=>cb(1000));await tick();},
@@ -530,4 +532,469 @@ test('paging near the end of a large closed pile takes linear work and wraps the
   assert.equal(desk.snapshot.piles[0].cards, cards);
   // Count path reads across cycling, focus and rendering instead of timing the machine.
   assert.ok(reads < 10 * cards.length, `Read ${reads} paths for ${cards.length} cards`);
+});
+
+for (const orientation of ['horizontal', 'vertical']) {
+  test(`${orientation}: going to a pile pans only when it is out of view and focuses its top card`, async t => {
+    const s = await subject(t, { orientation, positions: [{ x: 0, y: 0 }, { x: -3000, y: 200 }] });
+    Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {} });
+    const before = plain(s.p.deskService.snapshot);
+    await s.view.goToPile('p0');
+    assert.deepEqual([s.view.spaceOffsetX, s.view.spaceOffsetY], [37, -19]);
+    await s.view.goToPile('p1');
+    // The pile is centred across, and does not move along the axis on which it is visible.
+    assert.deepEqual([s.view.spaceOffsetX, s.view.spaceOffsetY], [3000, -19]);
+    assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'B.md', pileId: 'p1' });
+    assert.equal(s.view.focusedPileId, 'p1');
+    assert.deepEqual(plain(s.p.deskService.snapshot), before);
+  });
+}
+
+test('an empty pile is shown without taking focus, and a missing one is ignored', async t => {
+  const s = await subject(t, { positions: [{ x: 0, y: 0 }] });
+  Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {} });
+  const id = await s.p.deskService.addNamedPile('Later', { x: 0, y: 2000 });
+  s.view.installMeasurements();
+  await s.view.goToPile(id);
+  assert.equal(s.view.spaceOffsetY, -2000);
+  assert.equal(s.view.focusedPileId, 'p0');
+  await s.view.goToPile('gone');
+  assert.equal(s.view.spaceOffsetY, -2000);
+  assert.equal(s.view.pendingPileId, null);
+});
+
+test('a pile on a Desk that is not laid out yet is shown once it is', async t => {
+  const s = await subject(t, { positions: [null, { x: 2500, y: 0 }], hidden: true });
+  Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {},
+    cardFooters: { scheduleLayout() {} }, positionCards() { return this.deskRenderer.positionPiles(); }, positioningRetriesRemaining: 0 });
+  await s.view.goToPile('p1');
+  assert.equal(s.view.spaceOffsetX, 37);
+  s.view.flushScheduledCardPositioning();
+  assert.equal(s.view.pendingPileId, 'p1');
+  s.view.measure.hidden = false;
+  s.view.flushScheduledCardPositioning();
+  assert.equal(s.view.spaceOffsetX, -2500);
+  assert.equal(s.view.pendingPileId, null);
+});
+
+/**
+ * The sidebar list beside the 1200 px wide Desk, and the pointer over part of it.
+ * Each pile fills the height of the list, and `over` brings one under the pointer.
+ */
+function sidebar(s, listed = {}) {
+  const { document, DOMRect } = s.window, list = document.body.createDiv({ cls: 'slipbox-piles-list' });
+  const rect = (el, measure) => { el.getBoundingClientRect = () => { const [top, height] = measure(); return new DOMRect(1200, top, 300, height); }; };
+  let shown = 0;
+  rect(list, () => [0, 800]);
+  const rows = new Map(s.p.deskService.snapshot.piles.map(({ id }, index) => {
+    const item = list.createDiv({ cls: 'slipbox-piles-item' }), top = () => (index - shown) * 800, paths = listed[id] ?? [];
+    const row = item.createEl('button', { cls: 'slipbox-piles-row', attr: { 'data-pile-id': id } });
+    // A row of 100 px and cards of 50 px, or a row as high as the list.
+    rect(item, () => [top(), 800]);
+    rect(row, () => [top(), paths.length === 0 ? 800 : 100]);
+    paths.forEach((path, place) => rect(item.createEl('button', { cls: 'slipbox-piles-card', attr: { 'data-pile-id': id, 'data-card-path': path } }), () => [top() + 100 + 50 * place, 50]));
+    return [id, row];
+  }));
+  const label = () => document.querySelector('.slipbox-drag-label');
+  const marks = () => [...list.querySelectorAll('.is-insert-before, .is-insert-after, .is-card-drop-target')].map(el =>
+    `${el.classList.contains('is-insert-before') ? 'before' : el.classList.contains('is-insert-after') ? 'after' : 'on'} ${el.dataset.cardPath ?? el.dataset.pileId}`).join();
+  return { list, rows, label, marks, over: (...elements) => {
+    const index = [...rows.values()].indexOf(elements[0]);
+    if (index >= 0) shown = index;
+    document.elementsFromPoint = () => elements;
+  } };
+}
+function deckCard(s, path) {
+  const card = s.view.stageEl.createDiv({ cls: 'slipbox-card' }), header = card.createDiv({ cls: 'slipbox-card-address-row' });
+  s.view.deckCardsEl = s.view.spaceEl.createDiv({ cls: 'slipbox-deck-cards' });
+  s.view.cancelSpaceRecentering = () => {};
+  s.view.cardDrag.attach(header, card, s.p.index.filedByPath(path));
+  return { card, header };
+}
+
+test('a Deck card dropped on a row joins that pile, and a label follows it out of the Desk', async t => {
+  const s = await subject(t), side = sidebar(s), { card, header } = deckCard(s, 'C.md'), row = side.rows.get('p1');
+  s.pointer(header, 'pointerdown', 600, 400);
+  await tick();
+  side.over(s.view.stageEl);
+  s.pointer(header, 'pointermove', 700, 400);
+  assert.equal(side.label(), null);
+  side.over(row);
+  s.window.innerWidth = 2000;
+  s.pointer(header, 'pointermove', 1300, 300);
+  assert.equal(side.label().textContent, 'C');
+  assert.equal(side.label().style.left, '1314px');
+  // At the window's edge, where a sidebar usually is, the whole label stays visible.
+  s.window.innerWidth = 1400;
+  Object.defineProperty(side.label(), 'offsetWidth', { value: 200 });
+  s.pointer(header, 'pointermove', 1390, 300);
+  assert.equal(side.label().style.left, '1192px');
+  assert.equal(side.label().style.top, '314px');
+  // At the bottom it goes above the pointer.
+  Object.defineProperty(side.label(), 'offsetHeight', { value: 24 });
+  s.window.innerHeight = 800;
+  s.pointer(header, 'pointermove', 1300, 790);
+  assert.equal(side.label().style.top, '752px');
+  assert.ok(row.classList.contains('is-card-drop-target'));
+  s.pointer(header, 'pointerup', 1300, 300);
+  await tick();
+  assert.deepEqual(refs(s), [['A.md'], ['B.md', 'C.md']]);
+  assert.equal(side.label(), null);
+  assert.ok(!row.classList.contains('is-card-drop-target'));
+  assert.ok(!card.classList.contains('is-dragging-to-desk'));
+});
+
+test('a Deck card already in a pile moves by row only, never onto the Desk', async t => {
+  const s = await subject(t), side = sidebar(s), { header } = deckCard(s, 'A.md');
+  const drag = async (x, ...elements) => {
+    side.over(...elements);
+    s.pointer(header, 'pointerdown', 600, 400);
+    await tick();
+    s.pointer(header, 'pointermove', x, 390);
+    const marked = [...s.window.document.querySelectorAll('.is-card-drop-target')];
+    s.pointer(header, 'pointerup', x, 390);
+    await tick();
+    return marked;
+  };
+  assert.deepEqual(await drag(700, s.view.stageEl), []);
+  assert.deepEqual(await drag(700, s.pile('p1'), s.view.stageEl), []);
+  assert.deepEqual(await drag(1300, side.rows.get('p0')), []);
+  assert.deepEqual(refs(s), [['A.md'], ['B.md']]);
+  assert.equal((await drag(1300, side.rows.get('p1'))).length, 1);
+  assert.deepEqual(refs(s), [['B.md', 'A.md']]);
+});
+
+test('a card from an open pile can be dropped on a row', async t => {
+  const s = await subject(t, { expanded: true }), side = sidebar(s);
+  const desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const start = async () => {
+    const card = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+    s.pointer(card, 'pointerdown', 300, 300);
+    await tick();
+    return card;
+  };
+  // Its own pile's row and the space around the rows leave it in place.
+  for (const element of [side.rows.get('p0'), s.window.document.body]) {
+    const card = await start();
+    side.over(element);
+    s.pointer(card, 'pointermove', 1300, 300);
+    assert.ok(side.label());
+    assert.equal(s.window.document.querySelector('.slipbox-piles-row.is-card-drop-target'), null);
+    s.pointer(card, 'pointerup', 1300, 300);
+    await tick();
+    assert.deepEqual(refs(s), [['A.md', 'C.md'], ['B.md']]);
+    assert.equal(side.label(), null);
+  }
+  const card = await start();
+  side.over(side.rows.get('p1'));
+  s.pointer(card, 'pointermove', 1300, 300);
+  s.pointer(card, 'pointerup', 1300, 300);
+  await tick();
+  assert.deepEqual(refs(s), [['A.md'], ['B.md', 'C.md']]);
+  assert.equal(s.view.focusedPileId, 'p1');
+});
+
+test('the drag label goes away on cancel and when the view closes', async t => {
+  const s = await subject(t), side = sidebar(s), { header } = deckCard(s, 'C.md');
+  side.over(side.rows.get('p1'));
+  for (const stop of [() => s.pointer(header, 'pointercancel', 1300, 300), () => s.view.cardDrag.dispose()]) {
+    s.pointer(header, 'pointerdown', 600, 400);
+    await tick();
+    s.pointer(header, 'pointermove', 1300, 300);
+    assert.ok(side.label());
+    stop();
+    assert.equal(side.label(), null);
+  }
+  assert.deepEqual(refs(s), [['A.md'], ['B.md']]);
+});
+
+test('the Piles button shows a tooltip only when tooltips are on', async t => {
+  const s = await subject(t), button = s.window.document.body.createDiv().createEl('button', { attr: { 'aria-label': 'Open piles sidebar' } });
+  s.view.pilesButtonEl = button;
+  s.view.labelPilesButton();
+  assert.equal(button.getAttribute('aria-label'), null);
+  assert.equal(s.window.document.getElementById(button.getAttribute('aria-labelledby')).textContent, 'Open piles sidebar');
+  s.p.settings = { ...s.p.settings, showTooltips: true };
+  s.view.labelPilesButton();
+  assert.equal(button.getAttribute('aria-label'), 'Open piles sidebar');
+});
+
+test('a new card can be added from a closed pile and from a card in an open one', async t => {
+  const s = await subject(t), add = menu => menu.item('New card in this pile').click();
+  await add(openMenu(s, s.pile('p1')));
+  await s.p.deskService.setPileExpanded('p0', true);
+  await add(openMenu(s, s.pile('p0').querySelector('[data-card-ref="A.md"]')));
+  assert.deepEqual(s.created, ['p1', 'p0']);
+});
+
+test('going to one card of an open pile pans to that card', async t => {
+  const s = await subject(t, { expanded: true, positions: [{ x: 0, y: 0 }, { x: 400, y: 300 }] });
+  Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {} });
+  const desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const last = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+  last.getBoundingClientRect = () => new s.window.DOMRect(4000, 300, 376, 258);
+  const before = s.view.spaceOffsetX;
+  await s.view.goToPile('p0', 'C.md');
+  // The 1200 px wide Desk centres the card.
+  assert.equal(s.view.spaceOffsetX - before, 600 - (4000 + 188));
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'C.md', pileId: 'p0' });
+});
+
+test('a card has the same menu in the sidebar as in an open pile', async t => {
+  const s = await subject(t), desk = s.p.deskService;
+  const pane = Object.assign(Object.create(s.PilesView.prototype), { plugin: s.p, app: s.p.app });
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile), expandedPileIds: ['p0', 'p1'] });
+  for (const [id, path] of [['p0', 'A.md'], ['p0', 'C.md'], ['p1', 'B.md']]) {
+    const entries = () => s.menus.at(-1).items.map(({ title, disabled }) => [title, disabled === true]);
+    openMenu(s, s.pile(id).querySelector(`[data-card-ref="${path}"]`));
+    const onDesk = entries();
+    pane.showCardMenu(new s.window.MouseEvent('contextmenu'), path);
+    assert.deepEqual(entries(), onDesk, path);
+    assert.ok(onDesk.length > 10);
+  }
+});
+
+test('going to a listed card opens its pile, unless it is the only card', async t => {
+  const s = await subject(t), desk = s.p.deskService, ran = [];
+  Object.assign(s.view, { renderedCards: [], drawerTransition: { cancelPan() {} }, spaceRecenteringTimer: null, renderBookmarkEdgeTabs() {}, queueRenderWindowRefresh() {} });
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  assert.equal(await s.view.goToCard('p0', 'C.md'), true);
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), ['p0']);
+  assert.equal(s.view.focusedDeskCardPath, 'C.md');
+  assert.equal(s.view.focusedPileId, 'p0');
+  await s.view.goToCard('p1', 'B.md');
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), ['p0']);
+  assert.equal(s.view.focusedDeskCardPath, 'B.md');
+  await desk.setPileExpanded('p0', false);
+  s.view.runCardAction = (action, path, surface, pileId) => { ran.push([action, path, surface, pileId, s.view.focusedDeskCardPath]); return true; };
+  // Showing a card in the Deck needs no change on the Desk; viewing it does.
+  await s.view.runDeskCardAction('show-card-in-deck', 'p0', 'C.md');
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), []);
+  await s.view.runDeskCardAction('toggle-viewed-card', 'p0', 'C.md');
+  assert.deepEqual(plain(desk.snapshot.expandedPileIds), ['p0']);
+  assert.deepEqual(ran, [['show-card-in-deck', 'C.md', 'desk', 'p0', 'B.md'], ['toggle-viewed-card', 'C.md', 'desk', 'p0', 'C.md']]);
+  // An edit that cannot be saved keeps the Desk where it is.
+  s.view.inlineEditor = { ...s.view.inlineEditor, runAfter: async () => false };
+  await s.view.runDeskCardAction('edit-card', 'p1', 'B.md');
+  assert.equal(ran.length, 2);
+  assert.equal(s.view.focusedDeskCardPath, 'C.md');
+});
+
+test('focus follows a card that is moved to another pile outside the Desk', async t => {
+  const s = await subject(t), desk = s.p.deskService;
+  const focus = () => [s.view.cardFocus.surface, s.view.cardFocus.path, s.view.cardFocus.pileId];
+  const arrange = (a, b, expandedPileIds) => desk.replace({ ...desk.snapshot, expandedPileIds, piles: [['p0', a], ['p1', b]].map(([id, paths]) =>
+    ({ id, name: id, position: { x: 0, y: 0 }, cards: paths.map(cardRef => ({ cardRef, kind: 'filed' })) })) });
+  await arrange(['A.md', 'C.md'], ['B.md'], ['p0', 'p1']);
+  assert.deepEqual(focus(), ['desk', 'A.md', 'p0']);
+  await arrange(['C.md'], ['B.md', 'A.md'], ['p0', 'p1']);
+  assert.deepEqual(focus(), ['desk', 'A.md', 'p1']);
+  // A closed pile shows another card, which takes the focus instead.
+  await arrange(['C.md', 'A.md'], ['B.md'], []);
+  assert.deepEqual(focus(), ['desk', 'C.md', 'p0']);
+  // A card that leaves the Desk still hands focus to the Deck.
+  await arrange([], ['B.md'], []);
+  assert.equal(focus()[0], 'deck');
+});
+
+test('a Deck card can be dropped at a spot in a list, in any pile', async t => {
+  const s = await subject(t), desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: [['p0', ['A.md']], ['p1', ['B.md']]].map(([id, paths]) => ({ id, name: id, position: { x: 0, y: 0 }, cards: paths.map(cardRef => ({ cardRef, kind: 'filed' })) })) });
+  const drop = async (path, id, y, listed) => {
+    const side = sidebar(s, listed), { header } = deckCard(s, path);
+    side.over(side.rows.get(id));
+    s.pointer(header, 'pointerdown', 600, 400);
+    await tick();
+    s.pointer(header, 'pointermove', 1300, y);
+    const marked = side.marks();
+    assert.ok(side.label());
+    s.pointer(header, 'pointerup', 1300, y);
+    await tick();
+    assert.equal(side.marks(), '');
+    assert.equal(side.label(), null);
+    side.list.remove();
+    return marked;
+  };
+  // Cards lie from 100 px down. This one is new to the Desk, and the pile is closed.
+  assert.equal(await drop('C.md', 'p1', 110, { p1: ['B.md'] }), 'before B.md');
+  assert.deepEqual(refs(s), [['A.md'], ['C.md', 'B.md']]);
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'C.md', pileId: 'p1' });
+  // From another pile, and within its own.
+  assert.equal(await drop('A.md', 'p1', 160, { p1: ['C.md', 'B.md'] }), 'before B.md');
+  assert.deepEqual(refs(s), [[], ['C.md', 'A.md', 'B.md']]);
+  assert.equal(await drop('C.md', 'p1', 240, { p1: ['C.md', 'A.md', 'B.md'] }), 'after B.md');
+  assert.deepEqual(refs(s), [[], ['A.md', 'B.md', 'C.md']]);
+  // Where it already is, nothing is marked and nothing changes.
+  const { snapshot } = desk;
+  assert.equal(await drop('B.md', 'p1', 160, { p1: ['A.md', 'B.md', 'C.md'] }), '');
+  assert.equal(desk.snapshot, snapshot);
+});
+
+test('a card from an open pile can be dropped at a spot in a list', async t => {
+  const s = await subject(t, { expanded: true }), side = sidebar(s, { p1: ['B.md'] }), desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile => pile.id === 'p0'
+    ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const card = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+  s.pointer(card, 'pointerdown', 300, 300);
+  await tick();
+  side.over(side.rows.get('p1'));
+  s.pointer(card, 'pointermove', 1300, 110);
+  assert.equal(side.marks(), 'before B.md');
+  // The line goes as soon as the pointer leaves the list.
+  side.over(s.view.stageEl);
+  s.pointer(card, 'pointermove', 700, 110);
+  assert.equal(side.marks(), '');
+  side.over(side.rows.get('p1'));
+  s.pointer(card, 'pointermove', 1300, 110);
+  s.pointer(card, 'pointerup', 1300, 110);
+  await tick();
+  assert.deepEqual(refs(s), [['A.md'], ['C.md', 'B.md']]);
+  assert.equal(s.view.focusedPileId, 'p1');
+});
+
+test('a list scrolls under a card from the Desk that is held at its edge, until it leaves', async t => {
+  const s = await subject(t), side = sidebar(s), { header } = deckCard(s, 'C.md'), wait = ms => new Promise(resolve => s.window.setTimeout(resolve, ms));
+  side.over(side.rows.get('p1'));
+  s.pointer(header, 'pointerdown', 600, 400);
+  await tick();
+  s.pointer(header, 'pointermove', 1300, 790);
+  await wait(80);
+  assert.ok(side.list.scrollTop >= 12, String(side.list.scrollTop));
+  side.over(s.view.stageEl);
+  s.pointer(header, 'pointermove', 700, 790);
+  const scrolled = side.list.scrollTop;
+  await wait(50);
+  assert.equal(side.list.scrollTop, scrolled);
+  s.pointer(header, 'pointercancel', 700, 790);
+});
+
+/** Three cards in an open pile p0, one in a closed pile p1, and what the Desk marks. */
+async function listedCards(t) {
+  const s = await subject(t, { expanded: true, more: ['D.md', 'E.md'] }), desk = s.p.deskService, { view } = s, calls = [];
+  s.p.app.workspace.setActiveLeaf = leaf => { calls.push(leaf); };
+  Object.assign(view, { leaf: 'desk leaf', app: s.p.app, focusDeskCard: (path, pileId) => { view.cardFocus = { surface: 'desk', path, pileId }; } });
+  const filed = paths => paths.map(cardRef => ({ cardRef, kind: 'filed' }));
+  await desk.replace({ ...desk.snapshot, piles: [{ ...desk.snapshot.piles[0], cards: filed(['A.md', 'D.md', 'B.md']) }, { ...desk.snapshot.piles[1], cards: filed(['C.md', 'E.md']) }] });
+  // The open cards lie side by side, 100 px wide, from 0.
+  const measure = () => s.pile('p0').querySelectorAll('.slipbox-desk-card').forEach((card, index) => { card.getBoundingClientRect = () => new s.window.DOMRect(index * 100, 0, 100, 100); });
+  measure();
+  const marks = () => [...view.contentEl.querySelectorAll('.is-insertion-target, .is-insertion-target-after, .is-card-drop-target')].map(el =>
+    `${el.classList.contains('is-insertion-target') ? 'before' : el.classList.contains('is-insertion-target-after') ? 'after' : 'on'} ${el.dataset.cardRef ?? el.dataset.pileId}`).join();
+  const outline = () => view.contentEl.querySelector('.slipbox-desk-new-pile-outline');
+  const over = (path, x, y, ...elements) => view.previewListedCard(path, x, y, elements);
+  const drop = async (path, place) => { view.clearListedCardPreview(); await view.dropListedCard(path, place); s.view.installMeasurements(); measure(); };
+  return { ...s, desk, calls, marks, outline, over, drop };
+}
+
+test('a listed card over free space is outlined there, and starts a new pile', async t => {
+  const s = await listedCards(t), place = s.over('D.md', 700, 300, s.view.stageEl);
+  // The same place as for a card dragged out of an open pile.
+  assert.deepEqual(plain(place), { position: { x: 700 - 637, y: 300 - 381 } });
+  assert.equal(s.outline().style.getPropertyValue('--slipbox-pile-x'), '63px');
+  assert.equal(s.outline().style.getPropertyValue('--slipbox-pile-y'), '-81px');
+  s.over('D.md', 710, 300, s.view.stageEl);
+  assert.equal(s.view.contentEl.querySelectorAll('.slipbox-desk-new-pile-outline').length, 1);
+  await s.drop('D.md', place);
+  assert.equal(s.outline(), null);
+  assert.deepEqual(refs(s), [['A.md', 'B.md'], ['D.md'], ['C.md', 'E.md']]);
+  const added = s.desk.snapshot.piles[1];
+  assert.deepEqual(plain(added.position), { x: 63, y: -81 });
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'D.md', pileId: added.id });
+  assert.deepEqual(s.calls, ['desk leaf']);
+});
+
+test('a listed card goes into an open pile at the line, and to the end of a closed one', async t => {
+  const s = await listedCards(t), open = s.pile('p0');
+  const card = path => open.querySelector(`[data-card-ref="${path}"]`);
+  let place = s.over('C.md', 120, 50, card('D.md'), open);
+  assert.equal(s.marks(), 'on p0,before D.md');
+  await s.drop('C.md', place);
+  assert.equal(s.marks(), '');
+  assert.deepEqual(refs(s), [['A.md', 'C.md', 'D.md', 'B.md'], ['E.md']]);
+  // Within its own open pile, also in the gap between two cards.
+  place = s.over('A.md', 390, 50, s.pile('p0'));
+  assert.equal(s.marks(), 'on p0,after B.md');
+  await s.drop('A.md', place);
+  assert.deepEqual(refs(s), [['C.md', 'D.md', 'B.md', 'A.md'], ['E.md']]);
+  place = s.over('D.md', 0, 0, s.pile('p1'));
+  assert.equal(s.marks(), 'on p1');
+  await s.drop('D.md', place);
+  assert.deepEqual(refs(s), [['C.md', 'B.md', 'A.md'], ['E.md', 'D.md']]);
+  // A closed pile keeps showing its own card, so that one is selected.
+  assert.deepEqual(plain(s.view.cardFocus), { surface: 'desk', path: 'E.md', pileId: 'p1' });
+});
+
+test('a listed card marks nothing where it already is, or over something in front of the Desk', async t => {
+  const s = await listedCards(t), open = s.pile('p0'), { snapshot } = s.desk;
+  const nothing = (...args) => { assert.equal(s.over(...args), null); assert.equal(s.marks(), ''); assert.equal(s.outline(), null); };
+  nothing('D.md', 150, 50, open.querySelector('[data-card-ref="D.md"]'), open);
+  nothing('C.md', 0, 0, s.pile('p1'));
+  nothing('D.md', 1300, 300, s.view.stageEl);
+  nothing('X.md', 700, 300, s.view.stageEl);
+  // A Deck card only hides the Desk when the Deck has been brought to the front.
+  const deck = s.view.stageEl.createDiv({ cls: 'slipbox-deck-cards' });
+  assert.ok(s.over('D.md', 700, 300, deck.createDiv(), s.view.stageEl));
+  for (const cls of ['slipbox-viewed-card', 'slipbox-deck-map', 'slipbox-deck-cards is-in-front']) nothing('D.md', 700, 300, s.view.stageEl.createDiv({ cls }), s.view.stageEl);
+  // The card's note went during the drag.
+  await s.drop('X.md', { position: { x: 0, y: 0 } });
+  assert.equal(s.desk.snapshot, snapshot);
+  assert.deepEqual(s.calls, []);
+});
+
+test('a card taken off the Desk before redraw cannot be added back by a stale drag', async t => {
+  const s = await subject(t, { expanded: true });
+  const side = sidebar(s);
+  side.over(side.rows.get('p1'));
+  const card = s.pile('p0').querySelector('[data-card-ref="A.md"]');
+  s.pointer(card, 'pointerdown', 300, 300);
+  await tick();
+  s.pointer(card, 'pointermove', 1300, 300);
+  assert.equal(side.marks(), 'on p1');
+  s.p.deskService.forgetPath('A.md');
+  assert.ok(card.isConnected);
+  s.pointer(card, 'pointerup', 1300, 300);
+  await tick();
+  assert.deepEqual(refs(s), [['B.md']]);
+  assert.equal(side.marks(), '');
+  assert.equal(side.label(), null);
+});
+
+test('a note lost while dragging from the Desk to the sidebar keeps its original saved slot', async t => {
+  const s = await subject(t, { expanded: true });
+  const desk = s.p.deskService;
+  await desk.replace({ ...desk.snapshot, piles: desk.snapshot.piles.map(pile =>
+    pile.id === 'p0' ? { ...pile, cards: [...pile.cards, { cardRef: 'C.md', kind: 'filed' }] } : pile) });
+  const side = sidebar(s);
+  side.over(side.rows.get('p1'));
+  const card = s.pile('p0').querySelector('[data-card-ref="C.md"]');
+  s.pointer(card, 'pointerdown', 300, 300);
+  await tick();
+  s.pointer(card, 'pointermove', 1300, 300);
+  assert.equal(side.marks(), 'on p1');
+  const { filed } = s.p.index.snapshot;
+  for (const { file } of filed) file.stat = { mtime: 1 };
+  const current = filed.filter(c => c.path !== 'C.md');
+  s.p.index.snapshot = { filed: current, unfiled: [] };
+  s.p.index.fileAtPath = path => current.find(c => c.path === path)?.file;
+  s.p.index.filedByPath = path => current.find(c => c.path === path);
+  desk.reconcile(s.p.index.snapshot);
+  await s.p.refreshDeckViews('index');
+  assert.equal(desk.contains('C.md'), false);
+  assert.equal(card.isConnected, false);
+  const saved = () => plain(s.saveDesk(desk.snapshot).piles.map(p => p.cards.map(c => c.path)));
+  assert.deepEqual(saved(), [['A.md', 'C.md'], ['B.md']]);
+  // Capture ended when the card was unmounted. Release on the sidebar row.
+  s.pointer(side.rows.get('p1'), 'pointerup', 1300, 300);
+  await tick();
+  assert.equal(side.marks(), '');
+  assert.equal(side.label(), null);
+  assert.deepEqual(saved(), [['A.md', 'C.md'], ['B.md']]);
+  desk.reconcile({ filed, unfiled: [] });
+  assert.deepEqual(refs(s), [['A.md', 'C.md'], ['B.md']]);
 });

@@ -72,6 +72,20 @@ describe("DeskService", () => {
     assert.equal(publications(), 2);
   });
 
+  test("moves a card one place within its pile, and not past either end", async () => {
+    const { service, changes } = subject();
+    await service.replace(createPile(EMPTY_DESK, "a", ["A.md", "B.md"].map((cardRef) =>
+      ({ cardRef, kind: "filed" as const }))));
+    const before = changes();
+    for (const [path, delta] of [["A.md", -1], ["B.md", 1], ["gone.md", 1]] as const) {
+      await service.moveCardBy(path, delta);
+    }
+    assert.equal(changes(), before);
+    await service.moveCardBy("B.md", -1);
+    assert.deepEqual(service.pathsInPile("a"), ["B.md", "A.md"]);
+    assert.equal(changes(), before + 1);
+  });
+
   test("rejects stale/deleted and invalid positions without publishing", async () => {
     const { service, publications } = subject();
     await service.replace(createPile(EMPTY_DESK, "a", [{cardRef:"A.md",kind:"filed"}]));
@@ -206,5 +220,45 @@ describe("DeskService", () => {
     assert.equal(pileTopCard(service.snapshot.piles[0]!)?.cardRef, "C.md");
     assert.equal(service.isPileExpanded("one"), true);
     assert.equal(changes(), before);
+  });
+
+  test("New card in this pile appends to Unfiled and shows the new card on top", () => {
+    const { service, changes } = subject(true, {
+      piles: [{ id: "home", cards: [
+        { path: "A.md", kind: "unfiled" }, { path: "B.md", kind: "unfiled" },
+      ] }],
+      unfiledPileId: "home",
+    });
+    service.reconcile(vault([], ["A.md", "B.md"]));
+    const notes = vault([], ["A.md", "B.md", "New.md"]);
+    service.reconcile(notes);
+    assert.deepEqual(service.pathsInPile("home"), ["New.md", "A.md", "B.md"]);
+    assert.equal(changes(), 0);
+    service.placeUnfiledInPile("New.md", "home");
+    assert.deepEqual(service.pathsInPile("home"), ["A.md", "B.md", "New.md"]);
+    assert.equal(pileTopCard(service.snapshot.piles[0]!)?.cardRef, "New.md");
+    assert.equal(changes(), 1);
+    const restored = subject(true, saveDesk(service.snapshot)).service;
+    restored.reconcile(notes);
+    assert.deepEqual(restored.pathsInPile("home"), ["A.md", "B.md", "New.md"]);
+  });
+
+  test("appending in open Unfiled preserves a missing note's place and keeps the pile open", async () => {
+    const { service, changes } = subject(true, {
+      piles: [{ id: "home", cards: [
+        { path: "A.md", kind: "unfiled" }, { path: "Missing.md", kind: "unfiled" },
+      ] }],
+      unfiledPileId: "home",
+    });
+    service.reconcile(vault([], ["A.md"]));
+    await service.setPileExpanded("home", true);
+    service.reconcile(vault([], ["A.md", "New.md"]));
+    service.placeUnfiledInPile("New.md", "home");
+    assert.equal(service.snapshot.unfiledPileId, "home");
+    assert.equal(service.isPileExpanded("home"), true);
+    assert.equal(service.snapshot.piles[0]?.top, undefined);
+    service.reconcile(vault([], ["A.md", "New.md", "Missing.md"]));
+    assert.deepEqual(service.pathsInPile("home"), ["A.md", "Missing.md", "New.md"]);
+    assert.equal(changes(), 1);
   });
 });

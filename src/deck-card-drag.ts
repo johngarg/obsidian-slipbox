@@ -2,7 +2,6 @@ import type { CardIndex, FiledCard } from "./card-index.js";
 import {
   deckCardDropTarget,
   resolveDeckCardDrop,
-  type DeckCardDropTarget,
   type ResolvedDeckCardDrop,
 } from "./desk-drop.js";
 import type { DeskService } from "./desk-service.js";
@@ -11,6 +10,7 @@ import {
   cardPosition,
 } from "./desk-state.js";
 import { findDeskCard } from "./dom.js";
+import { dropOnPileList, pileListAtPoint, PileListDropCue } from "./pile-list-drop.js";
 import {
   beginPointerActionAfterGate,
   beginThresholdPointerDrag,
@@ -26,6 +26,8 @@ interface DeckCardDragEnvironment {
   space(): HTMLElement | null;
   cardsContainer(): HTMLElement | null;
   orientation(): DeckOrientation;
+  /** What to call the card once it leaves the Desk pane. */
+  label(path: string): string;
   offset(): { x: number; y: number; };
   panTo(x: number, y: number): void;
   cancelMotion(): void;
@@ -42,6 +44,7 @@ const DECK_CARD_CLICK_SUPPRESSION_MS = 400;
 /** Own header pointer sessions and drop presentation independently of Deck navigation. */
 export class DeckCardDragController {
   private readonly bindings = new Map<HTMLElement, () => void>();
+  private readonly listCue = new PileListDropCue();
   private suppressedUntil = 0;
   private generation = 0;
   private disposed = false;
@@ -133,7 +136,7 @@ export class DeckCardDragController {
                 return;
               }
               cardEl.style.translate = `${dx}px ${dy}px`;
-              this.updateDropCue(moveEvent, cardEl);
+              this.updateDropCue(moveEvent, cardEl, card.path);
             },
             onDrop: (upEvent) => {
               this.environment.stage()?.removeClass("is-dragging");
@@ -181,13 +184,19 @@ export class DeckCardDragController {
     dragged: HTMLElement,
   ): ResolvedDeckCardDrop | null {
     const state = this.environment.desk.snapshot;
-    if (
-      this.environment.index.filedByPath(card.path) === undefined ||
-      cardPosition(state, card.path) !== null
-    ) {
+    if (this.environment.index.filedByPath(card.path) === undefined) {
       return null;
     }
-    const target = this.targetAtPoint(x, y, dragged);
+    const elements = this.elementsBelow(x, y, dragged);
+    const list = pileListAtPoint(elements);
+    if (list !== null) {
+      return dropOnPileList(list, x, y, state, card.path);
+    }
+    // On the Desk itself, a card is moved by dragging it from its pile.
+    if (cardPosition(state, card.path) !== null) {
+      return null;
+    }
+    const target = deckCardDropTarget(elements);
     if (target?.kind === "pile") {
       const pileId = target.pile.dataset.pileId;
       if (pileId === undefined) {
@@ -213,14 +222,6 @@ export class DeckCardDragController {
     });
   }
 
-  private targetAtPoint(
-    x: number,
-    y: number,
-    dragged: HTMLElement,
-  ): DeckCardDropTarget | null {
-    return deckCardDropTarget(this.elementsBelow(x, y, dragged));
-  }
-
   private elementsBelow(
     x: number,
     y: number,
@@ -237,19 +238,36 @@ export class DeckCardDragController {
   private updateDropCue(
     event: PointerEvent,
     dragged: HTMLElement,
+    path: string,
   ): void {
-    this.clearDropCues();
-    const target = this.targetAtPoint(
-      event.clientX,
-      event.clientY,
-      dragged,
-    );
+    this.clearPileCues();
+    const { clientX: x, clientY: y } = event;
+    const elements = this.elementsBelow(x, y, dragged);
+    const state = this.environment.desk.snapshot;
+    const stage = this.environment.stage();
+    if (stage !== null) {
+      this.listCue.update(
+        stage,
+        this.environment.label(path),
+        { x, y, elements },
+        state,
+        path,
+      );
+    }
+    const target = cardPosition(state, path) === null
+      ? deckCardDropTarget(elements)
+      : null;
     if (target?.kind === "pile") {
       target.pile.addClass("is-card-drop-target");
     }
   }
 
   private clearDropCues(): void {
+    this.clearPileCues();
+    this.listCue.clear();
+  }
+
+  private clearPileCues(): void {
     this.environment.stage()?.querySelectorAll<HTMLElement>(
       ".slipbox-desk-pile.is-card-drop-target",
     ).forEach((pile) => pile.removeClass("is-card-drop-target"));

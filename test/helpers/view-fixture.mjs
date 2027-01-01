@@ -89,6 +89,7 @@ export function deckDragFixture(view, Controller) {
     space: () => view.spaceEl,
     cardsContainer: () => view.deckCardsEl,
     orientation: () => view.plugin.settings.deckOrientation,
+    label: path => path.replace('.md', ''),
     offset: () => ({ x: view.spaceOffsetX, y: view.spaceOffsetY }),
     panTo(x, y) {
       view.spaceOffsetX = x;

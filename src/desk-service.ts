@@ -11,8 +11,10 @@ import {
   clearFiledCardsFromPile,
   deskContains,
   fileDeskCard,
+  moveCardWithinPile,
   namePile,
   placeUnfiledCardAtPosition,
+  placeUnfiledCardInPile,
   reconcileDesk,
   removeDeskPath,
   removeMissingCards,
@@ -137,6 +139,20 @@ export class DeskService {
     await this.replace(setPileExpanded(this.current, pileId, expanded));
   }
 
+  /** Move a card one place within its pile. */
+  async moveCardBy(path: string, delta: -1 | 1): Promise<void> {
+    const position = this.positionOf(path);
+    const target = position === null ? -1 : position.cardIndex + delta;
+    if (position !== null && target >= 0 && target < position.pileSize) {
+      await this.replace(moveCardWithinPile(
+        this.current,
+        position.pileId,
+        position.cardIndex,
+        target,
+      ));
+    }
+  }
+
   async clearPile(pileId: string): Promise<void> {
     this.commit(clearFiledCardsFromPile(this.current, pileId));
     await this.environment.refreshViews();
@@ -147,13 +163,11 @@ export class DeskService {
     await this.environment.refreshViews();
   }
 
-  async addNamedPile(name: string, position?: DeskPilePosition): Promise<void> {
-    await this.replace(createNamedPile(
-      this.current,
-      this.createPileId(),
-      name,
-      position,
-    ));
+  /** Return the new pile's ID. */
+  async addNamedPile(name: string, position?: DeskPilePosition): Promise<string> {
+    const id = this.createPileId();
+    await this.replace(createNamedPile(this.current, id, name, position));
+    return id;
   }
 
   /** Pass null to remove the name, which also removes an empty pile. */
@@ -186,6 +200,11 @@ export class DeskService {
       this.createPileId(),
       position,
     ));
+  }
+
+  /** If the pile has gone in the meantime, the card stays with the unfiled cards. */
+  placeUnfiledInPile(path: string, pileId: string): void {
+    this.commit(placeUnfiledCardInPile(this.current, path, pileId));
   }
 
   reconcile(snapshot: VaultCardIndex): void {

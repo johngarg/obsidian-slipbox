@@ -104,12 +104,12 @@ import {
   DeckViewport,
 } from "./deck-viewport.js";
 import { returnTargetsChanged } from "./desk-confirmation.js";
+import { resolveDeskPlaceDrop, type DeskPlace } from "./desk-drop.js";
 import {
   collapseAllPiles,
   cyclePileTopCard,
   deskCardIsShown,
   deskHasFiledCards,
-  moveCardWithinPile,
   namedPilesWithFiledCards,
   pileTopCard,
   placeFiledCardInPileOrdinal,
@@ -188,10 +188,14 @@ export interface DeckViewHost extends DeskViewHost {
   readonly indexRuntime: CardIndexRuntime;
   readonly startupDeckPositionMode: DeckPositionMode;
   setCardSpread(value: number): void;
+  openPilesSidebar(): Promise<void>;
+  /** The sidebar marks the focused pile of the current Desk. */
+  pileFocusChanged(): void;
   toggleDeckOrientation(): Promise<void>;
   showIssues(): Promise<void>;
 }
 
+const PILES_BUTTON_LABEL = "Open piles sidebar";
 const LAYOUT_MEASUREMENT_RETRIES = 2;
 const SPACE_RECENTER_DURATION_MS = 180;
 const VIEWPORT_CENTER_DURATION_MS = 180;
@@ -253,6 +257,10 @@ export class DeckView extends ItemView {
   private spaceOffsetY = 0;
   private spaceRecenteringTimer: number | null = null;
   private viewportCenteringFrame: number | null = null;
+  /** A pile to show once the Desk has been laid out. */
+  private pendingPileId: string | null = null;
+  private pendingPileCard?: string | undefined;
+  private pilesButtonEl?: HTMLElement;
   private renderRefreshPending = false;
   private renderRefreshFrame: number | null = null;
   private renderRefreshRunning = false;
@@ -456,6 +464,7 @@ export class DeckView extends ItemView {
       root: this.contentEl, desk: this.plugin.deskService, index: this.plugin.index,
       stage: () => this.stageEl, space: () => this.spaceEl, cardsContainer: () => this.deckCardsEl,
       orientation: () => this.plugin.settings.deckOrientation,
+      label: (path) => this.plugin.cards.filedLabel(path),
       offset: () => ({ x: this.spaceOffsetX, y: this.spaceOffsetY }),
       panTo: (x, y) => { this.spaceOffsetX = x; this.spaceOffsetY = y; this.applySpaceOffset(); },
       cancelMotion: () => { this.cancelViewportCentering(); this.cancelSpaceRecentering(); },
@@ -495,6 +504,10 @@ export class DeckView extends ItemView {
   override async onOpen(): Promise<void> {
     this.contentEl.addClass("slipbox-deck-view");
     this.contentEl.tabIndex = 0;
+    this.pilesButtonEl = this.addAction("layers", PILES_BUTTON_LABEL, () => {
+      void this.plugin.openPilesSidebar();
+    });
+    this.labelPilesButton();
     this.register(this.shortcutController.connect());
     const ownerWindow = this.contentEl.ownerDocument.defaultView;
     this.registerDomEvent(this.contentEl, "keydown", (event) => {
@@ -606,6 +619,7 @@ export class DeckView extends ItemView {
     this.viewedFocusFromDeckNavigation = false;
     this.lastFocusedPileId = null;
     this.lastPileFocusWasViewed = false;
+    this.pendingPileId = null;
     this.spaceOffsetX = 0;
     this.spaceOffsetY = 0;
     this.renderedCards = [];
@@ -661,6 +675,7 @@ export class DeckView extends ItemView {
       viewedPath,
       viewedPosition?.pileId,
     );
+    const previous = this.cardFocus;
     this.cardFocus = resolved;
     this.viewedFocusFromDeckNavigation =
       redirectedFromDeckNavigation && resolved?.surface === "viewed";
@@ -672,6 +687,12 @@ export class DeckView extends ItemView {
       if (resolved.pileId !== undefined) {
         this.lastFocusedPileId = resolved.pileId;
       }
+    }
+    if (
+      previous?.pileId !== resolved?.pileId ||
+      (resolved?.pileId !== undefined && previous?.path !== resolved.path)
+    ) {
+      this.plugin.pileFocusChanged();
     }
   }
 
@@ -776,6 +797,125 @@ export class DeckView extends ItemView {
       return { surface: "desk", pileId: this.cardFocus.pileId };
     }
     return null;
+  }
+
+  /** The pile that holds the focused card, if any. */
+  get focusedPileId(): string | null {
+    return this.cardFocus?.pileId ?? null;
+  }
+
+  /** The focused card, when it belongs to a pile. */
+  get focusedDeskCardPath(): string | null {
+    return this.focusedPileId === null ? null : this.cardFocus?.path ?? null;
+  }
+
+  /** Finish any open edit in this view before changing the Desk from elsewhere. */
+  runAfterEditing(
+    reason: string,
+    action: () => void | Promise<void>,
+  ): Promise<boolean> {
+    return this.inlineEditor.runAfter(reason, action);
+  }
+
+  /**
+   * Bring a pile into view and focus its top card, leaving it open or closed.
+   * With a path, focus that card of the pile, and bring it into view if open.
+   */
+  async goToPile(pileId: string, path?: string): Promise<void> {
+    await this.inlineEditor.runAfter("go-to-pile", () => {
+      this.showPile(pileId, path);
+    });
+  }
+
+  /** Open a pile at one of its cards. Returns false if an open edit prevents it. */
+  async goToCard(pileId: string, path: string): Promise<boolean> {
+    return this.inlineEditor.runAfter("go-to-card", async () => {
+      const desk = this.plugin.deskService;
+      // A single card is already in full view.
+      if (desk.pathsInPile(pileId).length > 1 && !desk.isPileExpanded(pileId)) {
+        await desk.setPileExpanded(pileId, true);
+      }
+      this.showPile(pileId, path);
+    });
+  }
+
+  /** Run an action that shows a card, for a card chosen outside this view. */
+  async runDeskCardAction(
+    action: SlipboxAction,
+    pileId: string,
+    path: string,
+  ): Promise<void> {
+    if (action === "file-card" && this.viewedCardSession.isViewing(path)) {
+      this.runCardAction(action, path, "viewed");
+    } else if (action === "show-card-in-deck" || await this.goToCard(pileId, path)) {
+      this.runCardAction(action, path, "desk", pileId);
+    }
+  }
+
+  /** See `DeskRenderer.previewListedCard`. */
+  previewListedCard(
+    path: string,
+    x: number,
+    y: number,
+    elements: readonly Element[],
+  ): DeskPlace | null {
+    return this.deskRenderer.previewListedCard(path, x, y, elements);
+  }
+
+  clearListedCardPreview(): void {
+    this.deskRenderer.clearListedCardPreview();
+  }
+
+  /** Drop a card from the Piles sidebar on this Desk, and select it here. */
+  async dropListedCard(path: string, place: DeskPlace): Promise<void> {
+    await this.inlineEditor.runAfter("piles-card-to-desk", async () => {
+      const desk = this.plugin.deskService;
+      // The card can leave the Desk during the drag, for example when its note goes.
+      const result = desk.contains(path)
+        ? resolveDeskPlaceDrop(desk.snapshot, path, place, desk.createPileId())
+        : null;
+      if (result === null) {
+        return;
+      }
+      this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
+      this.contentEl.focus({ preventScroll: true });
+      this.focusDeskCard(result.focusPath, result.pileId);
+      await desk.replace(result.state);
+    });
+  }
+
+  private showPile(pileId: string, path?: string): void {
+    this.contentEl.focus({ preventScroll: true });
+    this.focusPileNavigationTarget({ surface: "desk", pileId }, path);
+    this.pendingPileId = pileId;
+    this.pendingPileCard = path;
+    this.showPendingPile();
+  }
+
+  private showPendingPile(): void {
+    const pileId = this.pendingPileId;
+    if (pileId === null) {
+      return;
+    }
+    if (!this.plugin.deskService.snapshot.piles.some((pile) => pile.id === pileId)) {
+      this.pendingPileId = null;
+      return;
+    }
+    // Stop other movement first, so the pile is measured where it will rest.
+    this.cancelViewportCentering();
+    this.cancelSpaceRecentering();
+    const pan = this.deskRenderer.panToPile(pileId, this.pendingPileCard);
+    if (pan === null) {
+      return;
+    }
+    this.pendingPileId = null;
+    if (pan.x === 0 && pan.y === 0) {
+      return;
+    }
+    this.moveSpaceTo(this.spaceOffsetX + pan.x, this.spaceOffsetY + pan.y);
+    if (this.stageEl !== null) {
+      this.renderBookmarkEdgeTabs(this.stageEl);
+    }
   }
 
   private pileFocusLocation(): PileFocusLocation | null {
@@ -940,30 +1080,37 @@ export class DeckView extends ItemView {
   }
 
   private reconcileCardFocus(): void {
+    // A sidebar action or another pane can return the card. End its large
+    // view before choosing focus so the Deck card no longer acts as a ghost.
+    const viewed = this.viewedCardSession.snapshot;
+    const viewedPosition = viewed === null
+      ? null
+      : this.plugin.deskService.positionOf(viewed.path);
+    if (viewed !== null) {
+      this.viewedCardSession.reconcileAvailability(
+        viewedPosition !== null && this.plugin.index.fileAtPath(viewed.path) !== undefined,
+      );
+    }
     const focus = this.cardFocus;
     const anchorPath = this.deckViewport.anchorPath;
     if (focus?.surface === "deck" && anchorPath !== null) {
       this.assignCardFocus(deckCardFocus(anchorPath));
       return;
     }
-    if (
-      focus?.surface === "viewed" &&
-      this.viewedCardSession.isViewing(focus.path) &&
-      this.plugin.index.fileAtPath(focus.path) !== undefined
-    ) {
-      const position = this.plugin.deskService.positionOf(focus.path);
-      this.assignCardFocus(viewedCardFocus(focus.path, position?.pileId));
+    if (focus?.surface === "viewed" && this.viewedCardSession.isViewing(focus.path)) {
+      this.assignCardFocus(viewedCardFocus(focus.path, viewedPosition?.pileId));
       return;
     }
     if (focus?.surface === "desk") {
-      const pile = this.plugin.deskService.snapshot.piles.find((candidate) =>
-        candidate.id === focus.pileId
-      );
-      if (
-        pile !== undefined &&
-        pile.cards.some((card) => card.cardRef === focus.path)
-      ) {
-        if (deskCardIsShown(this.plugin.deskService.snapshot, focus.path)) {
+      const { snapshot } = this.plugin.deskService;
+      const position = this.plugin.deskService.positionOf(focus.path);
+      const pile = position === null ? undefined : snapshot.piles[position.pileIndex];
+      if (pile !== undefined) {
+        if (deskCardIsShown(snapshot, focus.path)) {
+          // The card can have moved to another pile in the sidebar.
+          if (pile.id !== focus.pileId) {
+            this.assignCardFocus(deskCardFocus(focus.path, pile.id));
+          }
           return;
         }
         const top = pileTopCard(pile);
@@ -1436,16 +1583,16 @@ export class DeckView extends ItemView {
         break;
       case "move-desk-card-left":
         if (target?.surface === "desk") {
-          void this.moveDeskCardBy(target.file.path, -1);
+          void this.plugin.deskService.moveCardBy(target.file.path, -1);
         } else if (target === null && this.cardFocus?.surface === "desk") {
-          void this.moveDeskCardBy(this.cardFocus.path, -1);
+          void this.plugin.deskService.moveCardBy(this.cardFocus.path, -1);
         }
         break;
       case "move-desk-card-right":
         if (target?.surface === "desk") {
-          void this.moveDeskCardBy(target.file.path, 1);
+          void this.plugin.deskService.moveCardBy(target.file.path, 1);
         } else if (target === null && this.cardFocus?.surface === "desk") {
-          void this.moveDeskCardBy(this.cardFocus.path, 1);
+          void this.plugin.deskService.moveCardBy(this.cardFocus.path, 1);
         }
         break;
       case "delete-card":
@@ -1501,7 +1648,20 @@ export class DeckView extends ItemView {
       pile.cards.length > 0);
   }
 
+  /** Obsidian gives the button a tooltip, which has to follow the setting. */
+  private labelPilesButton(): void {
+    if (this.pilesButtonEl !== undefined) {
+      setCardTooltip(
+        this.pilesButtonEl,
+        PILES_BUTTON_LABEL,
+        this.plugin.settings.showTooltips,
+        { placement: "bottom" },
+      );
+    }
+  }
+
   async refresh(reason: DeckRefreshReason = "full"): Promise<void> {
+    if (reason !== "piles") this.labelPilesButton();
     if (reason === "piles") {
       const patched = this.deskRenderer.updatePiles(this.viewedCardSession.snapshot?.path ?? null, () => {
         if (this.filingSession.isActive || this.inlineEditor.isEditing || this.inlineEditor.isStarting) return false;
@@ -2011,15 +2171,6 @@ export class DeckView extends ItemView {
         this.viewedCardSession.setScrollTop(viewed.path, 0);
       }
     }
-    const viewed = this.viewedCardSession.snapshot;
-    if (
-      viewed !== null &&
-      this.viewedCardSession.reconcileAvailability(
-        this.plugin.index.fileAtPath(viewed.path) !== undefined,
-      ) !== null
-    ) {
-      this.viewedCard.clear();
-    }
     this.deckFrames.cancel();
     if (this.positioningFrame !== null) {
       this.contentEl.win.cancelAnimationFrame(this.positioningFrame);
@@ -2397,9 +2548,8 @@ export class DeckView extends ItemView {
 
       const frame = cardEl.createDiv({ cls: "slipbox-card-frame" });
       const addressRow = frame.createDiv({ cls: "slipbox-card-address-row" });
-      if (!isOnDesk) {
-        this.cardDrag.attach(addressRow, cardEl, card);
-      }
+      // A card already on the Desk can only be dropped on a sidebar row.
+      this.cardDrag.attach(addressRow, cardEl, card);
       const identity = addressRow.createDiv({ cls: "slipbox-card-header-identity" });
       this.cardSignatures.render(identity, {
         path: card.path,
@@ -2831,17 +2981,24 @@ export class DeckView extends ItemView {
   }
 
   private recenterSpace(axes: DeckPositionAxes): void {
+    this.moveSpaceTo(
+      axes.x ? 0 : this.spaceOffsetX,
+      axes.y ? 0 : this.spaceOffsetY,
+    );
+  }
+
+  private moveSpaceTo(x: number, y: number): void {
     const space = this.spaceEl;
     const shouldAnimate =
       space !== null &&
       !space.win.matchMedia("(prefers-reduced-motion: reduce)").matches &&
-      ((axes.x && this.spaceOffsetX !== 0) || (axes.y && this.spaceOffsetY !== 0));
+      (this.spaceOffsetX !== x || this.spaceOffsetY !== y);
     this.cancelSpaceRecentering();
     if (shouldAnimate) {
       space.addClass("is-recentering");
     }
-    if (axes.x) this.spaceOffsetX = 0;
-    if (axes.y) this.spaceOffsetY = 0;
+    this.spaceOffsetX = x;
+    this.spaceOffsetY = y;
     this.applySpaceOffset();
     if (!shouldAnimate) {
       return;
@@ -3029,29 +3186,6 @@ export class DeckView extends ItemView {
     }
   }
 
-  private async moveDeskCardBy(
-    cardRef: string,
-    delta: -1 | 1,
-  ): Promise<void> {
-    const position = this.plugin.deskService.positionOf(cardRef);
-    if (position === null) {
-      return;
-    }
-    const target = Math.max(
-      0,
-      Math.min(position.pileSize - 1, position.cardIndex + delta),
-    );
-    if (target === position.cardIndex) {
-      return;
-    }
-    await this.plugin.deskService.replace(moveCardWithinPile(
-      this.plugin.deskService.snapshot,
-      position.pileId,
-      position.cardIndex,
-      target,
-    ));
-  }
-
   private goToDeckBoundary(boundary: "start" | "end"): void {
     const filed = this.plugin.index.snapshot.filed;
     const target = boundary === "start" ? filed[0] : filed[filed.length - 1];
@@ -3206,6 +3340,7 @@ export class DeckView extends ItemView {
       if (this.stageEl !== null) {
         this.renderBookmarkEdgeTabs(this.stageEl);
       }
+      this.showPendingPile();
       return;
     }
 

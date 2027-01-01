@@ -727,6 +727,25 @@ button.slipbox-desk-pile-cycle svg {
   border-left: 4px solid var(--interactive-accent);
 }
 
+.slipbox-desk-card.is-insertion-target-after {
+  border-right: 4px solid var(--interactive-accent);
+}
+
+/* Where a card dragged from the Piles sidebar would start a new pile. */
+.slipbox-desk-new-pile-outline {
+  position: absolute;
+  top: calc(50% + var(--slipbox-pile-y, 0px));
+  left: calc(50% + var(--slipbox-pile-x, 0px));
+  z-index: 250;
+  box-sizing: border-box;
+  width: var(--_slipbox-desk-width);
+  aspect-ratio: var(--slipbox-card-aspect-ratio, 1.5);
+  border: 2px dashed var(--interactive-accent);
+  border-radius: var(--slipbox-card-radius, 7px);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
 .slipbox-desk-pile.is-expanded .slipbox-desk-card {
   flex-basis: var(--_slipbox-desk-width);
   width: var(--_slipbox-desk-width);
@@ -2736,4 +2755,319 @@ button.slipbox-card-color-choice.is-no-color::after {
 .slipbox-local-branch-view[data-orientation="vertical"][data-placement="left"] .slipbox-local-branch-header {
   top: calc(var(--slipbox-branch-active-y, 50%) - var(--slipbox-branch-owner-height) / 2);
   right: -36px;
+}
+
+/* Piles sidebar */
+.view-content.slipbox-piles-view {
+  /* Two lines of text. A row keeps this height while its cards are listed. */
+  --slipbox-pile-row-height: calc(
+    1.35 * (var(--font-ui-small) + var(--font-ui-smaller)) +
+    2 * var(--size-4-2) + 3px
+  );
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.slipbox-piles-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-1) var(--size-4-4);
+}
+
+.slipbox-piles-title {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.slipbox-piles-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: var(--size-4-1) var(--size-4-2) var(--size-4-4);
+  overflow-y: auto;
+}
+
+.slipbox-piles-empty {
+  padding: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.slipbox-piles-item {
+  position: relative;
+  display: flow-root;
+  flex: none;
+}
+
+/* Lies in the row's left padding, so the row can still be clicked as a whole. */
+.slipbox-piles-view button.slipbox-piles-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: var(--slipbox-pile-row-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  color: var(--text-faint);
+  background: transparent;
+  box-shadow: none;
+  cursor: var(--cursor);
+}
+
+.slipbox-piles-view button.slipbox-piles-toggle:hover {
+  color: var(--text-normal);
+}
+
+.slipbox-piles-view button.slipbox-piles-toggle:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.slipbox-piles-toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 120ms ease;
+}
+
+.slipbox-piles-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.slipbox-piles-view button.slipbox-piles-row {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-3);
+  width: 100%;
+  height: auto;
+  min-height: var(--slipbox-pile-row-height);
+  padding: var(--size-4-2);
+  padding-inline-start: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  color: var(--text-normal);
+  background: transparent;
+  box-shadow: none;
+  font-weight: var(--font-normal);
+  text-align: start;
+  white-space: nowrap;
+  cursor: var(--cursor);
+  user-select: none;
+}
+
+.slipbox-piles-view button.slipbox-piles-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-row:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-unfiled {
+  border: 1px dashed var(--background-modifier-border-hover);
+  margin-bottom: 2px;
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-active {
+  background: var(--background-modifier-active-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-card-drop-target {
+  border: 1px solid var(--interactive-accent);
+  background: var(--background-modifier-active-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-row.is-dragging,
+.slipbox-piles-view button.slipbox-piles-card.is-dragging {
+  opacity: 0.5;
+}
+
+.slipbox-piles-item.is-insert-before::after,
+.slipbox-piles-item.is-insert-after::after,
+.slipbox-piles-card.is-insert-before::after,
+.slipbox-piles-card.is-insert-after::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  left: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--interactive-accent);
+}
+
+.slipbox-piles-item.is-insert-before::after {
+  top: -3px;
+}
+
+.slipbox-piles-item.is-insert-after::after {
+  bottom: -3px;
+}
+
+.slipbox-piles-card.is-insert-before::after {
+  top: -1px;
+}
+
+.slipbox-piles-card.is-insert-after::after {
+  bottom: -1px;
+}
+
+/* A small card with its count; more than one card shows an edge behind it. */
+.slipbox-piles-thumbnail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 23px;
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: 3px;
+  color: var(--text-muted);
+  background: var(--background-primary);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.slipbox-piles-row.is-stacked .slipbox-piles-thumbnail {
+  box-shadow:
+    2px -2px 0 -1px var(--background-primary),
+    2px -2px 0 0 var(--background-modifier-border-hover);
+}
+
+.slipbox-piles-row.is-unfiled .slipbox-piles-thumbnail,
+.slipbox-piles-row.is-empty .slipbox-piles-thumbnail {
+  border-style: dashed;
+}
+
+.slipbox-piles-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.slipbox-piles-name,
+.slipbox-piles-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slipbox-piles-name {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  line-height: 1.35;
+}
+
+.slipbox-piles-row.is-unnamed .slipbox-piles-name,
+.slipbox-piles-detail {
+  color: var(--text-muted);
+}
+
+.slipbox-piles-detail {
+  font-size: var(--font-ui-smaller);
+  line-height: 1.35;
+}
+
+.slipbox-piles-item.is-listed .slipbox-piles-detail {
+  display: none;
+}
+
+/* Addresses share one column, unless they are too long. */
+.slipbox-piles-cards {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  margin: 1px 0 var(--size-4-2) 13px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid
+    var(--nav-indentation-guide-color, var(--background-modifier-border));
+}
+
+.slipbox-piles-view button.slipbox-piles-card {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  justify-content: start;
+  column-gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  padding: 3px var(--size-4-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  line-height: 1.35;
+  text-align: start;
+  white-space: nowrap;
+  cursor: var(--cursor);
+  user-select: none;
+}
+
+.slipbox-piles-view button.slipbox-piles-card:hover {
+  background: var(--background-modifier-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-card:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.slipbox-piles-view button.slipbox-piles-card.is-active {
+  background: var(--background-modifier-active-hover);
+}
+
+.slipbox-piles-view button.slipbox-piles-card.is-missing {
+  color: var(--text-faint);
+  background: transparent;
+}
+
+.slipbox-piles-card-address,
+.slipbox-piles-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slipbox-piles-card-address {
+  color: var(--text-muted);
+}
+
+/* A card without an address starts where the addresses do. */
+.slipbox-piles-card-title:first-child {
+  grid-column: 1 / -1;
+}
+
+/* Follows the pointer once a dragged card has left the Desk pane. */
+.slipbox-drag-label {
+  position: fixed;
+  z-index: var(--layer-dragged-item, 60);
+  width: max-content;
+  max-width: 260px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }

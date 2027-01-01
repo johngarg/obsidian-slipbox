@@ -299,6 +299,45 @@ export function moveCardBetweenPiles(
 }
 
 /**
+ * Put a card directly before or after another card of a pile, which can be the
+ * pile it is already in. A card that is not on the Desk is a filed one from the
+ * Deck. The neighbour can be a missing card, because those keep their places in
+ * the order.
+ */
+export function placeCardBeside(
+  state: DeskState,
+  cardRef: string,
+  pileId: string,
+  neighbourRef: string,
+  side: "before" | "after",
+): DeskState {
+  const source = cardPosition(state, cardRef);
+  const card = source === null
+    ? { cardRef, kind: "filed" as const }
+    : state.piles[source.pileIndex]?.cards[source.cardIndex];
+  const target = state.piles.find((pile) => pile.id === pileId);
+  if (cardRef === "" || card === undefined || target === undefined) {
+    return state;
+  }
+  const order = pileSequence(target);
+  const next = order.filter((candidate) => candidate.cardRef !== cardRef);
+  const neighbour = next.findIndex((candidate) => candidate.cardRef === neighbourRef);
+  if (neighbour < 0) {
+    return state;
+  }
+  next.splice(neighbour + (side === "after" ? 1 : 0), 0, card);
+  if (next.length === order.length && next.every((candidate, index) => candidate === order[index])) {
+    return state;
+  }
+  const missing = missingRefs([target]);
+  return replacePile(
+    source === null || source.pileId === pileId ? state : removeCard(state, cardRef),
+    arrangePile(target, next, (candidate) =>
+      candidate !== card && missing.has(candidate.cardRef)),
+  );
+}
+
+/**
  * Add or move a filed card to a one-based pile in the current visible order.
  * Invalid ordinals and same-pile requests preserve object identity.
  */
@@ -456,6 +495,27 @@ export function movePileToOrdinalBoundary(
     : reorderPiles(state, fromIndex, toIndex);
 }
 
+/**
+ * Put a pile directly before or after another in the Desk order. That order
+ * numbers the piles and decides which is drawn on top. The list of piles shows
+ * Unfiled out of place, so moves name a neighbour instead of an index.
+ */
+export function movePileBeside(
+  state: DeskState,
+  pileId: string,
+  neighbourId: string,
+  side: "before" | "after",
+): DeskState {
+  const from = state.piles.findIndex((pile) => pile.id === pileId);
+  const neighbour = state.piles.findIndex((pile) => pile.id === neighbourId);
+  if (from < 0 || neighbour < 0 || from === neighbour) {
+    return state;
+  }
+  // The pile is taken out first, which moves later piles one place back.
+  const to = neighbour + (side === "after" ? 1 : 0) - (from < neighbour ? 1 : 0);
+  return to === from ? state : reorderPiles(state, from, to);
+}
+
 export function setPilePosition(
   state: DeskState,
   pileId: string,
@@ -512,6 +572,40 @@ export function placeUnfiledCardAtPosition(
     kind: "unfiled",
   }]);
   return setPilePosition(withPile, newPileId, position);
+}
+
+/**
+ * Put a new unfiled card at the end of a pile. A closed pile shows it on top
+ * without changing the order of its cards.
+ */
+export function placeUnfiledCardInPile(
+  state: DeskState,
+  cardRef: string,
+  pileId: string,
+): DeskState {
+  const target = state.piles.find((pile) => pile.id === pileId);
+  if (cardRef === "" || target === undefined) {
+    return state;
+  }
+  let next: DeskState;
+  if (target.cards.some((card) => card.cardRef === cardRef)) {
+    // Discovery puts new notes first in Unfiled. An explicit placement there
+    // still belongs at the end, including after any missing notes.
+    const last = pileSequence(target).at(-1);
+    if (pileId !== state.unfiledPileId || last === undefined || last.cardRef === cardRef) {
+      return state;
+    }
+    next = placeCardBeside(state, cardRef, pileId, last.cardRef, "after");
+  } else {
+    next = addUniqueCardToPile(removeCard(state, cardRef), pileId, {
+      cardRef,
+      kind: "unfiled",
+    });
+  }
+  const placed = next.piles.find((pile) => pile.id === pileId);
+  return placed === undefined || next.expandedPileIds.includes(pileId)
+    ? next
+    : replacePile(next, { ...placed, top: cardRef });
 }
 
 export function clearFiledCardsFromPile(

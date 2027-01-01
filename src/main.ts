@@ -47,6 +47,7 @@ import {
 } from "./modals.js";
 import { promptForNewCardOptions } from "./new-card-modal.js";
 import { splitNoteBody } from "./note-body.js";
+import { PILES_VIEW_TYPE, PilesView } from "./piles-view.js";
 import {
   SerializedPluginDataWriter,
   type PluginDataWriteResult,
@@ -60,6 +61,7 @@ import {
   SLIPBOX_DATA_SCHEMA_VERSION,
   normalizeCardSpread,
   normalizeSettings,
+  type SlipboxAction,
   type SlipboxActionDefinition,
   type SlipboxSettings,
 } from "./settings.js";
@@ -75,6 +77,7 @@ export default class SlipboxPlugin extends Plugin {
   private problemStatusBarItem: HTMLElement | null = null;
   private cardSpreadSaveTimer: number | null = null;
   private startupDeckMode: DeckPositionMode | null = null;
+  private recentDeckLeaf: WorkspaceLeaf | null = null;
   indexRuntime!: CardIndexRuntime;
   private dataWriter!: SerializedPluginDataWriter<void>;
   private externalRead: Promise<SlipboxPluginData | null> | null = null;
@@ -155,6 +158,10 @@ export default class SlipboxPlugin extends Plugin {
       openFile: (file) => this.app.workspace.getLeaf(false).openFile(file),
       openDesk: async () => { await this.openDeck(); },
       focusDeskCard: (path) => this.focusDeskCardInViews(path),
+      showDeskCard: async (path) => {
+        const position = this.deskService.positionOf(path);
+        if (position !== null) await this.goToPile(position.pileId, path);
+      },
       notify: (message) => { new Notice(message); },
       copyText: (value) => navigator.clipboard.writeText(value),
     });
@@ -211,6 +218,7 @@ export default class SlipboxPlugin extends Plugin {
       DECK_VIEW_TYPE,
       (leaf) => new DeckView(leaf, this),
     );
+    this.registerView(PILES_VIEW_TYPE, (leaf) => new PilesView(leaf, this));
     this.registerHoverLinkSource(DECK_VIEW_TYPE, {
       display: "Slipbox Desk",
       defaultMod: false,
@@ -219,6 +227,15 @@ export default class SlipboxPlugin extends Plugin {
       this.app.workspace.on("quit", (tasks) => {
         tasks.addPromise(this.inlineEdits.finishAll("quit"));
         tasks.addPromise(this.deskSaver.flush());
+      }),
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf?.view instanceof DeckView) {
+          this.recentDeckLeaf = leaf;
+          this.pileFocusChanged();
+        }
       }),
     );
 
@@ -264,8 +281,8 @@ export default class SlipboxPlugin extends Plugin {
 
   private async revealDeck(): Promise<DeckView> {
     let leaf: WorkspaceLeaf;
-    const existing = this.app.workspace.getLeavesOfType(DECK_VIEW_TYPE)[0];
-    if (existing === undefined) {
+    const existing = this.currentDeckLeaf;
+    if (existing === null) {
       leaf = this.app.workspace.getLeaf("tab");
       await leaf.setViewState({ type: DECK_VIEW_TYPE, active: true });
     } else {
@@ -277,6 +294,98 @@ export default class SlipboxPlugin extends Plugin {
       throw new Error("Obsidian did not create the Slipbox Desk view");
     }
     return leaf.view;
+  }
+
+  /** The Slipbox tab that was used last, or any other one that is open. */
+  private get currentDeckLeaf(): WorkspaceLeaf | null {
+    const leaves = this.app.workspace.getLeavesOfType(DECK_VIEW_TYPE);
+    return leaves.find((leaf) => leaf === this.recentDeckLeaf) ?? leaves[0] ?? null;
+  }
+
+  private get currentDeck(): DeckView | null {
+    const view = this.currentDeckLeaf?.view;
+    return view instanceof DeckView ? view : null;
+  }
+
+  /** The Desk at a point of the window, given the elements there, topmost first. */
+  deckAt(elements: readonly Element[]): DeckView | null {
+    const top = elements[0];
+    return top === undefined
+      ? null
+      : this.deckViews().find((view) => view.contentEl.contains(top)) ?? null;
+  }
+
+  async openPilesSidebar(): Promise<void> {
+    const { workspace } = this.app;
+    // The pane stays wherever the user has moved it.
+    const existing = workspace.getLeavesOfType(PILES_VIEW_TYPE)[0];
+    if (existing === undefined) {
+      await workspace.ensureSideLeaf(PILES_VIEW_TYPE, "right", { reveal: true });
+    } else {
+      await workspace.revealLeaf(existing);
+    }
+  }
+
+  get focusedPileId(): string | null {
+    return this.currentDeck?.focusedPileId ?? null;
+  }
+
+  get focusedDeskCardPath(): string | null {
+    return this.currentDeck?.focusedDeskCardPath ?? null;
+  }
+
+  get hasIndexedVault(): boolean {
+    return this.startupDeckMode !== null;
+  }
+
+  pileFocusChanged(): void {
+    for (const view of this.pilesViews()) {
+      view.updateFocus();
+    }
+  }
+
+  async goToPile(pileId: string, path?: string): Promise<void> {
+    await (await this.activateDeck()).goToPile(pileId, path);
+  }
+
+  async goToCard(pileId: string, path: string): Promise<void> {
+    await (await this.activateDeck()).goToCard(pileId, path);
+  }
+
+  async runDeskCardAction(
+    action: SlipboxAction,
+    pileId: string,
+    path: string,
+  ): Promise<void> {
+    await (await this.activateDeck()).runDeskCardAction(action, pileId, path);
+  }
+
+  private async activateDeck(): Promise<DeckView> {
+    const view = await this.openDeck();
+    this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+    return view;
+  }
+
+  /** Add an empty pile, and show it if a Desk is already on screen. */
+  async addNamedPile(name: string): Promise<void> {
+    await this.runAfterDeskEditing("piles-new-pile", async () => {
+      const id = await this.deskService.addNamedPile(name);
+      if (this.currentDeck?.contentEl.isShown() === true) {
+        await this.goToPile(id);
+      }
+    });
+  }
+
+  async runAfterDeskEditing(
+    reason: string,
+    action: () => void | Promise<void>,
+  ): Promise<boolean> {
+    const view = this.currentDeck;
+    if (view !== null) {
+      return view.runAfterEditing(reason, action);
+    }
+    await action();
+    return true;
   }
 
   async toggleDeckOrientation(): Promise<void> {
@@ -457,6 +566,12 @@ export default class SlipboxPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "open-piles-sidebar",
+      name: "Open piles sidebar",
+      callback: () => void this.openPilesSidebar(),
+    });
+
+    this.addCommand({
       id: "new-card",
       name: "New card",
       callback: () => void this.cards.createAndOpen("quick"),
@@ -625,6 +740,9 @@ export default class SlipboxPlugin extends Plugin {
       this.deskService.snapshot.piles.length,
     );
     this.updateProblemStatusBarItem();
+    for (const view of this.pilesViews()) {
+      view.refresh();
+    }
     await Promise.all(
       this.deckViews().map((view) => view.refresh(reason)),
     );
@@ -637,6 +755,11 @@ export default class SlipboxPlugin extends Plugin {
   private deckViews(): DeckView[] {
     return this.app.workspace.getLeavesOfType(DECK_VIEW_TYPE)
       .flatMap((leaf) => leaf.view instanceof DeckView ? [leaf.view] : []);
+  }
+
+  private pilesViews(): PilesView[] {
+    return this.app.workspace.getLeavesOfType(PILES_VIEW_TYPE)
+      .flatMap((leaf) => leaf.view instanceof PilesView ? [leaf.view] : []);
   }
 
   private refreshBookmarkUi(): void {

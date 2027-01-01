@@ -1,11 +1,17 @@
 import {
   addUniqueCardToPile,
+  cardPosition,
+  moveCardBetweenPiles,
   pileTopCard,
+  placeCardBeside,
   placeFiledCardAtPosition,
+  setPilePosition,
+  splitCardIntoNewPile,
   type DeskPile,
   type DeskPilePosition,
   type DeskState,
 } from "./desk-state.js";
+import type { PileCardDrop } from "./pile-list.js";
 
 export interface DeskDropBounds {
   readonly left: number;
@@ -35,6 +41,9 @@ export interface ResolvedDeckCardDrop {
   readonly focusPath: string;
   readonly pileId: string;
 }
+
+/** A place on the Desk for a card from the Piles sidebar: in a pile, or in a new one. */
+export type DeskPlace = PileCardDrop | { readonly position: DeskPilePosition };
 
 const INTERACTIVE_DROP_BLOCKER =
   ".slipbox-card-actions, .slipbox-desk-card-actions, " +
@@ -161,6 +170,57 @@ export function resolveDeckCardDrop(
         state.expandedPileIds.includes(target.pileId),
       ),
       pileId: target.pileId,
+    };
+}
+
+/**
+ * Place a card that was dropped on the list of the Piles sidebar: beside a
+ * listed card, or at the end of the pile whose row it was dropped on. A card
+ * from another pile moves. Returns null when nothing would change.
+ */
+export function resolvePileListDrop(
+  state: DeskState,
+  cardRef: string,
+  { pileId, beside }: PileCardDrop,
+): ResolvedDeckCardDrop | null {
+  const source = cardPosition(state, cardRef);
+  const next = beside !== undefined
+    ? placeCardBeside(state, cardRef, pileId, beside.path, beside.side)
+    : source === null
+      ? addUniqueCardToPile(state, pileId, { cardRef, kind: "filed" })
+      // A card keeps its place when it is dropped on its own pile's row.
+      : source.pileId === pileId ? state : moveCardBetweenPiles(state, cardRef, pileId);
+  const pile = next.piles.find((candidate) => candidate.id === pileId);
+  return next === state || pile === undefined
+    ? null
+    : {
+      state: next,
+      focusPath: deckCardPileDropFocusPath(
+        pile,
+        cardRef,
+        state.expandedPileIds.includes(pileId),
+      ),
+      pileId,
+    };
+}
+
+/** Place a card that was dragged from the Piles sidebar onto the Desk. */
+export function resolveDeskPlaceDrop(
+  state: DeskState,
+  cardRef: string,
+  place: DeskPlace,
+  newPileId: string,
+): ResolvedDeckCardDrop | null {
+  if (!("position" in place)) {
+    return resolvePileListDrop(state, cardRef, place);
+  }
+  const split = splitCardIntoNewPile(state, cardRef, newPileId);
+  return split === state
+    ? null
+    : {
+      state: setPilePosition(split, newPileId, place.position),
+      focusPath: cardRef,
+      pileId: newPileId,
     };
 }
 

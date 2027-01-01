@@ -33,7 +33,21 @@ The strictest paper-like experience might be too extreme for some users. For thi
 
 The Deck is the canonical sequence, while the Desk is a working area beside it. Cards on the Desk keep their filed address and remain in the Deck. Slipbox Desk integrates with Obsidian Canvas, and piles can be moved easily to an existing or new canvas.
 
-Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it, or right-click empty space to add a named pile. The pile of unfiled cards is labelled “Unfiled”; change this with **Unfiled pile label** in the settings. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
+Piles keep their names, cards, order and positions when Obsidian restarts. Right-click a pile to name it or to add a **New card in this pile**, or right-click empty space to add a named pile. The pile of unfiled cards is labelled “Unfiled”; change this with **Unfiled pile label** in the settings. Named piles stay on the Desk when they are empty; other piles disappear with their last card. Filing a card returns it to the Deck, except from a named pile, where it keeps its place. Browsing a closed pile with its arrows does not change its order.
+
+To see every pile at once, use the Piles button at the top of the Slipbox Desk tab or the command **Open piles sidebar**. Click a row to go to that pile. Drop a card on a row to add it to the end of that pile; a card already in another pile moves. Right-click a row for the pile's menu, and use **+** to add a named pile.
+
+Click the arrow beside a pile to list its cards in order. This leaves the Desk as it is, and several piles can be listed at once. Click a card to open its pile on the Desk and select that card. Right-click a card for the same menu as on a card in an open pile. A greyed-out card is one whose note was not found.
+
+Drag a listed card to another place in its list, or into the list of another pile. You can also drop a card from the Deck or from an open pile between listed cards. A line shows where it will go. Dropping it on a pile's row adds it to the end of that pile, which also works for a pile whose cards are not listed. Press `Esc` to cancel.
+
+You can also drag a listed card onto the Desk. In free space it starts a new pile, where the outline shows. On an open pile it goes between the cards, at the line, and on a closed pile it goes to the end.
+
+With the keyboard, `↑` and `↓` move through piles and listed cards, `→` lists a pile's cards, `←` hides them, and `Enter` goes to the pile or card.
+
+Drag rows to reorder piles, or use **Move up** and **Move down**. This one order sets the list, the pile numbers, the direction of `{` and `}`, and which pile is drawn on top: the last pile is in front. Unfiled is always listed first but keeps its own place in that order, so its number can differ from its row. With **Show tooltips** on, hover over a row to see the number.
+
+You can't drag cards between the sidebar and a Slipbox Desk tab in a separate window.
 
 If a card's note is unavailable, for example because it has not synced yet, its pile shows that a note was not found and keeps its place until the note returns. Right-click the pile and choose **Remove missing cards** to forget it.
 

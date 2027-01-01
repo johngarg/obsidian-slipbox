@@ -25,7 +25,7 @@ test("scroll offsets survive only for paths in the current snapshot", () => {
   const view = Object.create(DeckView.prototype);
   view.cardScrollPositions = new Map([["keep.md", 17], ["removed.md", 28]]);
   const byPath = new Map([["keep.md", {}]]);
-  view.plugin = { index: { filedByPath: (path) => byPath.get(path) } };
+  view.plugin = { pileFocusChanged() {}, index: { filedByPath: (path) => byPath.get(path) } };
   view.reconcileScrollPositions();
   assert.deepEqual([...view.cardScrollPositions], [["keep.md", 17]]);
 });
@@ -76,7 +76,7 @@ async function subject(t, orientation = 'vertical', model = 'drawer', withStyles
     cardFooters: { removeCard() {}, setInteractive() {} },
     cardSignatures: { render() {}, removeCard() {}, setInteractive() {} },
     deskRenderer: { updateCardFocus() {}, filingInput: null, beginCoveredDeskDrag: () => false, positionPiles: () => true },
-    plugin: { settings: { ...DEFAULT_SETTINGS, deckOrientation: orientation, deckStackModel: model, cardSpread: 0.1,
+    plugin: { pileFocusChanged() {}, settings: { ...DEFAULT_SETTINGS, deckOrientation: orientation, deckStackModel: model, cardSpread: 0.1,
       showAutomaticBacklinks: false, showTooltips: false, wheelOverCardBody: 'deck', allowCardScrolling: true },
       index: { snapshot: { filed: cards }, filedIndexForPath: path => cards.findIndex(card => card.path === path), filedByPath: path => cards.find(card => card.path === path) },
       startupDeckPositionMode: 'bottom', bookmarks: { items: [], at: () => undefined },
